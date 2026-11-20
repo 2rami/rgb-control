@@ -890,7 +890,7 @@ def fan_once(hub, held):
     if unknown != held["unknown"]:
         held["unknown"] = unknown
         names = {"liquid": "수온", "gpu": "글카 온도"}
-        say(f"{'·'.join(names[u] for u in unknown)}를 몰라 그 팬을 {radfan.SAFE_DUTY}% 로 올림"
+        say(f"{'·'.join(names[u] for u in unknown)} 값을 몰라 그 팬을 {radfan.SAFE_DUTY}% 로 올림"
             if unknown else "온도를 다시 읽어 팬이 곡선으로 돌아감")
 
     rpm = hub.rpm()

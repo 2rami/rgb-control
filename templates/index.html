@@ -1419,7 +1419,7 @@ function renderCooling(s) {
         : fs.mode === "fixed" ? "손으로 고정"
         : p.sources.map((x) => SRC_NAME[x] || x).join(" · ") + " 따라";
       if (p.unknown.length) why = p.unknown.map((x) => SRC_NAME[x]).join(" · ") +
-        "를 몰라 " + f.safe + "% 로 올림";
+        " 값을 몰라 " + f.safe + "% 로 올림";
       else if (!board && p.target != null && p.duty != null && p.target < p.duty)
         why += " · " + p.target + "% 로 천천히 내리는 중";
       if (!spinning) why += " · 회전수 안 읽힘(팬 없음이나 회전수 선 빠짐)";

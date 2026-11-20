@@ -9,18 +9,21 @@ OpenRGB에 접근하는 건 효과 스레드 하나뿐이다. Flask 쪽은 state
 """
 
 import logging
-import subprocess
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import psutil
 from flask import Flask, jsonify, render_template, request
 from openrgb.utils import RGBColor
 
+import curve
 import effects
 import fan
 import kraken as kr
+import radfan
+import sensors
 import log as log_mod
 import lcd_monitor as lm
 import video as vid
@@ -39,24 +42,6 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 # 팬은 20fps로 쏴도 멀쩡하지만 다른 장치는 아니다. 특히 램은 SMBus를 타는데,
 # 초당 5번만 쏴도 OpenRGB가 통째로 죽는 걸 확인했다. 그래서 1초에 한 번만.
 SYNC_EVERY = 20
-
-# nvidia-smi를 콘솔 창 없이 실행하기 위한 윈도우 전용 설정.
-# 2초에 한 번씩 부르기 때문에, 창이 안 숨겨지면 화면에서 검은 창이 계속
-# 깜빡인다. creationflags 하나만으로는 새는 경우가 있어 STARTUPINFO 로
-# 한 번 더 막는다.
-CREATE_NO_WINDOW = 0x08000000
-
-
-def _hidden_startupinfo():
-    if not hasattr(subprocess, "STARTUPINFO"):
-        return None
-    si = subprocess.STARTUPINFO()
-    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    si.wShowWindow = subprocess.SW_HIDE
-    return si
-
-
-HIDDEN = _hidden_startupinfo()
 
 # USB로 붙는 장치들. 색을 쏴도 비교적 안전하다.
 # LEDSTRIP은 Razer ARGB 컨트롤러다. 6채널 x 60 = 360 LED.
@@ -118,6 +103,16 @@ kraken_state = {
     # 보여주고, 오르면 기록만 남긴다.
     "liquid_untrusted": False,
     "liquid_note": "",      # 왜 안 믿는지 - 화면과 트레이에 그대로 보인다
+    "pump_curve": [list(p) for p in kr.DEFAULT_CURVE],
+}
+
+# 라디에이터 팬(리안리 허브). 조명과 같은 장치지만 세기는 liquidctl 로 따로
+# 보낸다(radfan.py). curve = 온도 따라 / fixed = 손으로 / board = 메인보드에 맡김.
+fan_state = {
+    "mode": "curve",
+    "duty": 70,
+    "liquid_curve": [list(p) for p in radfan.LIQUID_CURVE],
+    "gpu_curve": [list(p) for p in radfan.GPU_CURVE],
 }
 
 
@@ -127,16 +122,17 @@ def remember():
     ★반드시 lock 을 놓은 뒤에 불러라. 파일 쓰기는 느려서, 잠근 채로 하면
     조명을 그리는 스레드가 그동안 멈춰 선다.
     """
-    settings_mod.save(state, kraken_state)
+    settings_mod.save(state, kraken_state, fan_state)
 
 
 def restore():
     """적어 둔 설정을 되돌린다. 없으면 기본값 그대로 둔다."""
-    light, kraken = settings_mod.load()
+    light, kraken, fans = settings_mod.load()
     with lock:
         state.update(light)
         kraken_state.update(kraken)
-    return light, kraken
+        fan_state.update(fans)
+    return light, kraken, fans
 
 snapshot = {
     "connected": False,
@@ -164,6 +160,11 @@ snapshot = {
     "video_playing": False,
     "video_index": 0,
     "video_total": 0,
+    # 라디에이터 팬 쪽
+    "fans_ok": False,
+    "fans_error": "",
+    "fans_ports": [],       # 포트마다 {duty, target, rpm, sources, unknown}
+    "fans_at": None,
 }
 
 lock = threading.Lock()
@@ -739,8 +740,9 @@ def kraken_once(k):
         if untrusted:
             want = kr.UNTRUSTED_PUMP_DUTY
         elif mode == "curve":
-            want = int(round(kr.interpolate(kr.DEFAULT_CURVE,
-                                            st.get("liquid", 40))))
+            with lock:
+                pump_curve = kraken_state["pump_curve"]
+            want = int(round(curve.at(pump_curve, st.get("liquid", 40))))
         # 1~2% 흔들릴 때마다 명령을 보내면 장치를 괴롭히기만 한다.
         if kraken_once.last_pump is None or abs(want - kraken_once.last_pump) >= 3:
             kraken_once.last_pump = k.set_pump(want)
@@ -834,6 +836,125 @@ def kraken_loop():
             kraken_loop.fails = 0
 
 
+def liquid_now():
+    """믿을 수 있는 지금 수온. 모르면 None - 그때 팬은 radfan.SAFE_DUTY 로 간다.
+
+    헛읽기가 이어지면 snapshot 의 수온은 옛 값 그대로 남는다(2026-11-18 에 몇
+    시간 묵은 80도를 보여준 적이 있다). 그래서 언제 읽은 값인지부터 본다.
+    """
+    with lock:
+        if kraken_state["liquid_untrusted"] or not kraken_state["enabled"]:
+            return None
+        ok, at, t = snapshot["kraken_ok"], snapshot["kraken_status_at"], snapshot["liquid"]
+    if not ok or at is None or time.time() - at > radfan.STALE_SECONDS:
+        return None
+    return t
+
+
+# 설정을 바꾸면 다음 차례(최대 2초)를 기다리지 않고 바로 반영하게 깨운다.
+fan_wake = threading.Event()
+
+
+def fan_once(hub, held):
+    """한 바퀴: 온도 보고 -> 포트마다 세기 정해 보내고 -> rpm 읽기.
+
+    held 는 바퀴를 넘어 들고 다니는 것 - 포트마다 보낸 세기, 다시 보낸 때 등.
+    """
+    with lock:
+        cfg = dict(fan_state)
+        layout = dict(parts.map)
+    g = gpu.read()
+    temps = {"liquid": liquid_now(), "gpu": g["temp"] if g else None}
+    sources = radfan.port_sources(layout)
+    now = time.time()
+
+    if cfg["mode"] == "board":
+        if not held["board"]:
+            hub.board()
+            held.update(board=True, sent=[None] * fan.PORTS)
+            say("라디에이터 팬을 메인보드 연동으로 돌림")
+        plan = []
+    else:
+        held["board"] = False
+        plan = radfan.plan(cfg, temps, sources, held["sent"])
+        resend = now - held["sent_at"] >= radfan.RESEND_SECONDS
+        for port, p in enumerate(plan):
+            last = held["sent"][port]
+            # 1% 씩 흔들릴 때마다 보내면 허브만 괴롭힌다.
+            if resend or last is None or abs(p["duty"] - last) >= 2:
+                held["sent"][port] = hub.set_duty(port, p["duty"])
+        if resend:
+            held["sent_at"] = now
+
+    unknown = sorted({u for p in plan for u in p["unknown"]})
+    if unknown != held["unknown"]:
+        held["unknown"] = unknown
+        names = {"liquid": "수온", "gpu": "글카 온도"}
+        say(f"{'·'.join(names[u] for u in unknown)}를 몰라 그 팬을 {radfan.SAFE_DUTY}% 로 올림"
+            if unknown else "온도를 다시 읽어 팬이 곡선으로 돌아감")
+
+    rpm = hub.rpm()
+    ports = [{"duty": held["sent"][i],
+              "target": plan[i]["target"] if plan else None,
+              "rpm": rpm[i] if i < len(rpm) else None,
+              "sources": sources[i],
+              "unknown": plan[i]["unknown"] if plan else []}
+             for i in range(fan.PORTS)]
+    with lock:
+        snapshot.update(fans_ok=True, fans_error="", fans_ports=ports, fans_at=now)
+
+
+def fan_loop():
+    """라디에이터 팬. 허브를 못 찾거나 끊겨도 계속 되살아난다."""
+    while True:
+        try:
+            with radfan.Hub() as hub:
+                say("라디에이터 팬 허브 붙음")
+                held = {"sent": [None] * fan.PORTS, "sent_at": 0.0,
+                        "board": False, "unknown": []}
+                while True:
+                    fan_once(hub, held)
+                    fan_wake.wait(radfan.TICK)
+                    fan_wake.clear()
+        except Exception as e:
+            msg = str(e) or type(e).__name__
+            with lock:
+                snapshot.update(fans_ok=False, fans_error=msg)
+            say(f"라디에이터 팬 끊김: {msg}")
+            time.sleep(10)
+
+
+# 최근 30분. 「게임할 때 몇 도까지 갔나·클럭이 깎였나」를 화면에서 바로 본다 -
+# 2026-11-20 의 끊김은 이게 없어서 측정 스크립트를 따로 짜서야 잡혔다.
+HISTORY_EVERY = 10.0
+history = deque(maxlen=180)
+
+
+def history_loop():
+    while True:
+        time.sleep(HISTORY_EVERY)
+        g = gpu.read()
+        c = clock.read()
+        with lock:
+            ports = snapshot["fans_ports"] if snapshot["fans_ok"] else []
+            pump = snapshot["pump_duty"] if snapshot["kraken_ok"] else None
+
+        def duty_of(src):
+            got = [p["duty"] for p in ports if p["duty"] is not None and src in p["sources"]]
+            return max(got) if got else None
+
+        history.append({
+            "t": round(time.time()),
+            "liquid": liquid_now(),
+            "gpu": g["temp"] if g else None,
+            "ghz": c["ghz"] if c else None,
+            "limited": bool(c and c["limited"]),
+            "fan_liquid": duty_of("liquid"),
+            "fan_gpu": duty_of("gpu"),
+            "pump": pump,
+        })
+
+
 def effect_loop():
     """연결이 끊겨도 계속 되살아나는 바깥 루프."""
     while True:
@@ -857,44 +978,14 @@ def effect_loop():
             time.sleep(3)
 
 
-_gpu_cache = {"at": 0.0, "data": None}
-
-
-def gpu_stats():
-    now = time.time()
-    if now - _gpu_cache["at"] < 2.0:
-        return _gpu_cache["data"]
-
-    data = None
-    try:
-        r = subprocess.run(
-            ["nvidia-smi",
-             "--query-gpu=name,temperature.gpu,utilization.gpu",
-             "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=4,
-            creationflags=CREATE_NO_WINDOW, startupinfo=HIDDEN,
-        )
-        if r.returncode == 0 and r.stdout.strip():
-            name, temp, util = (x.strip() for x in r.stdout.strip().splitlines()[0].split(","))
-            data = {"name": name, "temp": int(temp), "util": int(util)}
-    except Exception:
-        data = None
-
-    _gpu_cache.update(at=now, data=data)
-    return data
+gpu = sensors.Gpu()
+clock = sensors.Clock()
 
 
 def cpu_stats():
-    """이 보드는 ACPI로 CPU 온도를 안 내준다.
-
-    LibreHardwareMonitor를 깔아 실행해두면 root/LibreHardwareMonitor WMI에서
-    온도를 읽을 수 있다. 지금은 사용률만 쓴다.
-    """
-    return {
-        "util": psutil.cpu_percent(interval=None),
-        "temp": None,
-        "freq": round((psutil.cpu_freq().current or 0) / 1000, 2) if psutil.cpu_freq() else None,
-    }
+    """이 보드는 ACPI 로 CPU 온도를 안 내준다. 대신 일하는 코어의 클럭을 본다 -
+    열 때문에 깎이면 온도보다 먼저 여기서 보인다(sensors.py)."""
+    return {"util": psutil.cpu_percent(interval=None), "clock": clock.read()}
 
 
 @app.route("/")
@@ -907,6 +998,8 @@ def api_state():
     with lock:
         snap = {k: v for k, v in snapshot.items()}
         st = dict(state)
+        fan_st = dict(fan_state)
+        layout = dict(parts.map)
     return jsonify({
         "state": st,
         "connected": snap["connected"],
@@ -917,7 +1010,7 @@ def api_state():
         "ram": snap["ram"],
         "dead_zones": fan.DEAD_ZONES,
         "cpu": cpu_stats(),
-        "gpu": gpu_stats(),
+        "gpu": gpu.read(),
         "audio": effects.audio_status(),
         "monitor": monitor.snapshot() if monitor else {"ok": False, "on": True},
         "parts": parts.snapshot(),
@@ -942,7 +1035,53 @@ def api_state():
             "video_total": snap["video_total"],
             "login": cookies_setup.status(),
         },
+        "fans": {
+            "state": fan_st,
+            "ok": snap["fans_ok"],
+            "error": snap["fans_error"],
+            "ports": snap["fans_ports"],
+            "age": (round(time.time() - snap["fans_at"], 1) if snap["fans_at"] else None),
+            "floor": radfan.FAN_FLOOR,
+            "safe": radfan.SAFE_DUTY,
+            "pump_floor": kr.PUMP_FLOOR,
+            "layout": layout,
+        },
     })
+
+
+@app.route("/api/history")
+def api_history():
+    """최근 30분. /api/state 에 실으면 0.5초마다 같은 180줄을 보내게 된다."""
+    with lock:
+        rows = list(history)
+    return jsonify({"every": HISTORY_EVERY, "rows": rows})
+
+
+@app.route("/api/fans", methods=["POST"])
+def api_fans():
+    """라디에이터 팬 설정. {"mode"}, {"duty"}, {"liquid_curve"|"gpu_curve": [[온도, %]...]}"""
+    data = request.get_json(force=True, silent=True) or {}
+    bad = []
+    with lock:
+        if data.get("mode") in radfan.MODES:
+            fan_state["mode"] = data["mode"]
+        if "duty" in data:
+            try:
+                fan_state["duty"] = int(max(radfan.FAN_FLOOR,
+                                            min(radfan.FAN_CEIL, float(data["duty"]))))
+            except (TypeError, ValueError):
+                bad.append("duty")
+        for key in ("liquid_curve", "gpu_curve"):
+            if key in data:
+                c = curve.clean(data[key], radfan.FAN_FLOOR, radfan.FAN_CEIL)
+                if c is None:
+                    bad.append(key)
+                else:
+                    fan_state[key] = c
+        st = dict(fan_state)
+    remember()
+    fan_wake.set()
+    return jsonify({"ok": not bad, "bad": bad, "state": st})
 
 
 @app.route("/api/audio")
@@ -983,8 +1122,13 @@ def api_kraken():
             kraken_state["liquid_untrusted"] = bool(data["liquid_untrusted"])
         if "liquid_note" in data:
             kraken_state["liquid_note"] = str(data["liquid_note"])[:200]
+        if "pump_curve" in data:
+            c = curve.clean(data["pump_curve"], kr.PUMP_FLOOR, kr.PUMP_CEIL)
+            if c is not None:
+                kraken_state["pump_curve"] = c
         st = dict(kraken_state)
     remember()
+    fan_wake.set()
     # 손으로 정한 값은 다음 한 바퀴를 기다리지 말고 바로 반영되게 한다.
     kraken_once.last_pump = None
     if ("video_url" in data or "play_list" in data
@@ -1180,7 +1324,10 @@ def main():
 
     say("=== 대시보드 시작 ===" + ("" if sharpen_timer() else " (타이머 해상도 못 올림)"))
 
-    light, kr_saved = restore()
+    light, kr_saved, fans_saved = restore()
+    if fans_saved:
+        say(f"라디에이터 팬: {fan_state['mode']}"
+            + (f" {fan_state['duty']}%" if fan_state["mode"] == "fixed" else ""))
     if light or kr_saved:
         say(f"지난 설정 되돌림: {light.get('mode', '?')}"
             f" #{light.get('color', '?')} / LCD {kr_saved.get('lcd_mode', '?')}")
@@ -1194,6 +1341,8 @@ def main():
     threading.Thread(target=effect_loop, daemon=True).start()
     threading.Thread(target=kraken_loop, daemon=True).start()
     threading.Thread(target=frame_producer, daemon=True).start()
+    threading.Thread(target=fan_loop, daemon=True).start()
+    threading.Thread(target=history_loop, daemon=True).start()
     try:
         app.run(host="127.0.0.1", port=5000, debug=False)
     except Exception as e:

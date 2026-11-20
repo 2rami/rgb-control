@@ -22,6 +22,7 @@ import time
 
 from liquidctl.error import Timeout
 
+import curve
 import owner
 import lcd
 import lcd_stream as L
@@ -36,9 +37,11 @@ PUMP_CEIL = 100
 # 고르고 liquidctl 이 (59도, 100%) 안전점을 꼭 넣어서, 100% 여야 센서가 무엇을 말하든 같다.
 UNTRUSTED_PUMP_DUTY = 100
 
-# 수온(°C) -> 펌프 세기(%). 사이 값은 직선으로 잇는다.
-# 지금 이 시스템은 가만히 둬도 수온이 50도 근처라 그 구간을 촘촘히 잡았다.
-DEFAULT_CURVE = [(35, 60), (45, 70), (50, 85), (55, 100)]
+# 수온(°C) -> 펌프 세기(%). 사이 값은 직선으로 잇는다. 대시보드에서 고친 곡선은
+# settings.json 의 pump_curve 에 남고, 이것은 처음 값이다.
+# ★「가만히 둬도 50도 근처」라던 때는 라디에이터 팬이 600rpm 에 묶여 있었다
+# (radfan.py). 팬이 돌면 쉬는 수온은 30도 안팎이다.
+DEFAULT_CURVE = [[35, 60], [45, 70], [50, 85], [55, 100]]
 
 # 상태를 읽는 간격.
 # ★읽는 동안에는 화면이 멈춘다. 자주 읽을수록 눈에 띄는 멈칫이 잦아진다.
@@ -74,19 +77,6 @@ LCD_MAX_FPS = 120
 # 상태를 읽은 직후에는 잠깐 쉰다. HID 응답이 아직 오가는 중에 큰 덩어리를
 # 밀어넣으면 서로 엉킨다.
 SETTLE_AFTER_STATUS = 0.015
-
-
-def interpolate(curve, x):
-    """곡선 위의 값 하나. 양 끝을 벗어나면 끝값으로 잡는다."""
-    if x <= curve[0][0]:
-        return curve[0][1]
-    if x >= curve[-1][0]:
-        return curve[-1][1]
-    for (x0, y0), (x1, y1) in zip(curve, curve[1:]):
-        if x0 <= x <= x1:
-            t = (x - x0) / (x1 - x0) if x1 != x0 else 0
-            return y0 + (y1 - y0) * t
-    return curve[-1][1]
 
 
 class Kraken:
@@ -295,7 +285,7 @@ def cmd_watch(k, seconds=30):
             time.sleep(0.5)
             continue
         t = s["liquid"]
-        want = interpolate(DEFAULT_CURVE, t)
+        want = curve.at(DEFAULT_CURVE, t)
         print(f"\r  수온 {t:5.1f}°C   펌프 {s.get('pump_rpm',0):5d}rpm "
               f"({s.get('pump_duty',0):3d}%)   곡선이 원하는 값 {want:.0f}%   ",
               end="", flush=True)
@@ -314,7 +304,7 @@ def cmd_curve(k, seconds=None):
                 time.sleep(0.5)
                 continue
             t = s["liquid"]
-            want = int(round(interpolate(DEFAULT_CURVE, t)))
+            want = int(round(curve.at(DEFAULT_CURVE, t)))
             # 1~2% 흔들릴 때마다 명령을 보내면 장치를 괴롭히기만 한다.
             if last is None or abs(want - last) >= 3:
                 applied = k.set_pump(want)

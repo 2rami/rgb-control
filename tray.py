@@ -283,6 +283,14 @@ class Tray:
             out.append(f"LCD    {lcd}")
         else:
             out.append("크라켄  안 붙음")
+        fans = s.get("fans") or {}
+        if fans.get("ok"):
+            spun = [p["rpm"] for p in fans.get("ports", []) if p.get("rpm")]
+            how = {"curve": "온도 따라", "fixed": "손으로",
+                   "board": "메인보드"}.get(fans.get("state", {}).get("mode"), "?")
+            out.append(f"팬     {round(sum(spun) / len(spun)) if spun else 0} rpm  ({how})")
+        elif fans:
+            out.append("팬     허브 못 잡음")
         out.append("모니터 " + ("켜짐" if mon.get("on", True) else "꺼짐 (조명 끔)"))
         return out
 

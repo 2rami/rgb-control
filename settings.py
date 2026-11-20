@@ -18,10 +18,13 @@ import json
 import os
 import pathlib
 
+import curve
+
 SAVE = pathlib.Path(__file__).with_name("settings.json")
 
 LCD_MODES = ("off", "stats", "sync", "mirror", "video", "spin")
 PUMP_MODES = ("curve", "fixed")
+FAN_MODES = ("curve", "fixed", "board")
 
 
 def _num(v, lo, hi, whole=False):
@@ -67,6 +70,15 @@ KRAKEN_RULES = {
     "lcd_off_with_monitor": lambda v: bool(v),
     "liquid_untrusted": lambda v: bool(v),
     "liquid_note": lambda v: _text(v, 200),
+    "pump_curve": lambda v: curve.clean(v),
+}
+
+# 라디에이터 팬(리안리 허브). 세기 하한은 쓰는 곳(radfan.py)이 다시 건다.
+FAN_RULES = {
+    "mode": lambda v: _one_of(v, FAN_MODES),
+    "duty": lambda v: _num(v, 0, 100, whole=True),
+    "liquid_curve": lambda v: curve.clean(v),
+    "gpu_curve": lambda v: curve.clean(v),
 }
 
 
@@ -89,12 +101,13 @@ def load():
     try:
         raw = json.loads(SAVE.read_text(encoding="utf-8"))
     except Exception:
-        return {}, {}
+        return {}, {}, {}
     return (_clean(raw.get("light"), LIGHT_RULES),
-            _clean(raw.get("kraken"), KRAKEN_RULES))
+            _clean(raw.get("kraken"), KRAKEN_RULES),
+            _clean(raw.get("fans"), FAN_RULES))
 
 
-def save(light, kraken):
+def save(light, kraken, fans):
     """지금 설정을 적어 둔다. 실패해도 조용히 넘어간다.
 
     설정을 못 적는 것은 불편할 뿐이지만, 여기서 예외가 터지면 조명을 바꾸는
@@ -102,7 +115,8 @@ def save(light, kraken):
     """
     try:
         body = json.dumps({"light": _clean(light, LIGHT_RULES),
-                           "kraken": _clean(kraken, KRAKEN_RULES)},
+                           "kraken": _clean(kraken, KRAKEN_RULES),
+                           "fans": _clean(fans, FAN_RULES)},
                           indent=2, ensure_ascii=False)
         tmp = SAVE.with_suffix(".json.tmp")
         tmp.write_text(body, encoding="utf-8")

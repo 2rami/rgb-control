@@ -21,8 +21,18 @@
   --lamp-ok:  #5bd67d;
   --lamp-bad: #ff5a4d;
   --screw:    #2e343b;
+  /* 그래프 계열 색. 장비가 아니라 데이터라서 색을 쓴다. 차트 바탕(#06080a)에서
+     색약 구분·대비를 검사기로 확인했다(팬·펌프 한 쌍, 수온·글카 한 쌍). */
+  --s-fan:    #3987e5;
+  --s-pump:   #d95926;
+  --s-liquid: #199e70;
+  --s-gpu:    #9085e9;
+  --s-clock:  #c9d1db;
+  --chart:    #06080a;
 }
 * { box-sizing: border-box; }
+/* .row 같은 display 규칙이 hidden 을 이기면 숨긴 슬라이더가 그대로 보인다. */
+[hidden] { display: none !important; }
 html { background: var(--rack); }
 body {
   margin: 0; padding: 24px 16px;
@@ -228,6 +238,79 @@ label.sw input { accent-color: var(--lamp-on); width: 14px; height: 14px; }
 .vu { display: grid; grid-template-columns: 46px 1fr; gap: 7px 10px; align-items: center; }
 .vu .k { font-size: 10px; color: var(--etch-dim); }
 
+/* ── 냉각 ── */
+.lamps { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 13px; margin-top: 6px; }
+.lamps > span { display: inline-flex; align-items: center; gap: 5px; }
+.lamps .etch { font-size: 10px; }
+.lamp.warn { background: var(--lamp-on); box-shadow: 0 0 9px 1px rgba(255,176,32,.5); }
+.bridge .v .lamp { margin-left: 6px; vertical-align: 3px; }
+
+.cool { display: grid; grid-template-columns: minmax(0,1fr) 300px; gap: 14px; }
+.curvePane { min-width: 0; }
+.curveHead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.legend { display: flex; gap: 12px; font-size: 11px; color: var(--etch); margin-left: auto; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .sw { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.sw.fan { background: var(--s-fan); }
+.sw.pump { background: var(--s-pump); }
+.sw.liquid { background: var(--s-liquid); }
+.sw.gpu { background: var(--s-gpu); }
+.chartWrap {
+  background: var(--chart); border: 1px solid #000; border-radius: 4px; padding: 4px;
+  box-shadow: inset 0 2px 10px rgba(0,0,0,.9);
+}
+.chartWrap svg { width: 100%; height: auto; display: block; touch-action: none;
+                 user-select: none; -webkit-user-select: none; }
+.chartWrap svg:focus { outline: none; }
+.readout { margin: 8px 0 0; color: var(--etch-hi); font-size: 12px; min-height: 18px; }
+
+.chartWrap .grid { stroke: #141920; stroke-width: 1; }
+.chartWrap .axis { fill: #545c66; font: 10px Bahnschrift, sans-serif; }
+.chartWrap .end { fill: var(--etch); font: 11px "Malgun Gothic", sans-serif; }
+.chartWrap .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chartWrap .line.ext { opacity: .4; stroke-dasharray: 2 5; }
+.chartWrap .fan   { stroke: var(--s-fan); }
+.chartWrap .pump  { stroke: var(--s-pump); }
+.chartWrap .liquid{ stroke: var(--s-liquid); }
+.chartWrap .gpu   { stroke: var(--s-gpu); }
+.chartWrap .clock { stroke: var(--s-clock); }
+.chartWrap .dot { stroke: var(--chart); stroke-width: 2; }
+.chartWrap .dot.fan  { fill: var(--s-fan); }
+.chartWrap .dot.pump { fill: var(--s-pump); }
+.chartWrap .pt { cursor: grab; outline: none; }
+.chartWrap .pt .hit { fill: transparent; stroke: none; }
+.chartWrap .pt:hover .dot, .chartWrap .pt:focus-visible .dot, .chartWrap .pt.on .dot {
+  stroke: var(--lamp-on); stroke-width: 2.5;
+}
+.chartWrap .pt.drag { cursor: grabbing; }
+.chartWrap .now { stroke: var(--etch-hi); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
+.chartWrap .nowLbl { fill: var(--etch-hi); font: 11px Consolas, monospace; }
+.chartWrap .cross { stroke: #46505c; stroke-width: 1; }
+.chartWrap .tipBg { fill: #1c1f22; stroke: #000; }
+.chartWrap .tip { fill: var(--etch-hi); font: 11px Consolas, "Malgun Gothic", monospace; }
+.chartWrap .base { stroke: #545c66; stroke-width: 1; stroke-dasharray: 2 4; }
+.chartWrap .limited { fill: var(--lamp-bad); }
+
+#ports { display: flex; flex-direction: column; gap: 10px; }
+.port { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 10px; align-items: center; }
+.port .name { font-size: 12px; color: var(--etch-hi); display: flex; align-items: center; gap: 7px;
+              min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.port .rpm { font-size: 12px; text-align: right; color: var(--etch); }
+.port .duty { font-size: 11px; text-align: right; color: var(--etch-dim); min-width: 34px; }
+/* 세기 막대는 곡선 그래프의 같은 계열 색. 초록-빨강 막대는 「위험」으로 읽혀서
+   펌프 100% 가 경고처럼 보였다. */
+.meter.fan i { background: var(--s-fan); }
+.meter.pump i { background: var(--s-pump); }
+.port .why { grid-column: 1 / -1; font-size: 11px; color: var(--etch-dim); margin-top: -2px; }
+
+.hist { margin-top: 16px; }
+.histHead { display: flex; align-items: center; gap: 12px; margin-bottom: 5px; }
+.histHead .legend { margin-left: auto; }
+
+details.devs { margin-top: 14px; border-top: 1px solid #0a0c0e; padding-top: 10px; }
+details.devs summary { cursor: pointer; font-size: 10px; color: var(--etch-dim); }
+details.devs table { margin-top: 6px; }
+
 /* ── 재생목록 ── */
 .lists { display: grid; grid-template-columns: 214px minmax(0,1fr); gap: 14px; }
 .listcol { display: flex; flex-direction: column; gap: 6px; }
@@ -266,7 +349,7 @@ td { padding: 6px 8px; border-top: 1px solid #0a0c0e; }
 td.n { text-align: right; color: var(--etch-dim); }
 
 @media (max-width: 900px) {
-  .main, .lists { grid-template-columns: minmax(0,1fr); }
+  .main, .lists, .cool { grid-template-columns: minmax(0,1fr); }
   .bridge { flex-wrap: wrap; }
   .bridge .cell { flex: 1 1 44%; border-right: 0; box-shadow: none;
                   border-bottom: 1px solid #0a0c0e; }
@@ -302,11 +385,15 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
         <span class="v num" id="bLiquid">--</span>
       </div>
       <div class="cell">
+        <span class="k etch">라디에이터 팬</span>
+        <span class="v num" id="bFans">--</span>
+      </div>
+      <div class="cell">
         <span class="k etch">펌프</span>
         <span class="v num" id="bPump">--</span>
       </div>
       <div class="cell">
-        <span class="k etch">CPU</span>
+        <span class="k etch">CPU 클럭</span>
         <span class="v num" id="bCpu">--</span>
       </div>
       <div class="cell">
@@ -315,13 +402,11 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
       </div>
       <div class="cell">
         <span class="k etch">상태</span>
-        <span class="v" style="font-size:13px;margin-top:6px">
-          <span class="lamp" id="lampRgb"></span>
-          <span class="etch" style="font-size:10px">조명</span>
-          <span class="lamp" id="lampKraken" style="margin-left:10px"></span>
-          <span class="etch" style="font-size:10px">크라켄</span>
-          <span class="lamp" id="lampMon" style="margin-left:10px"></span>
-          <span class="etch" style="font-size:10px">모니터</span>
+        <span class="v lamps">
+          <span><span class="lamp" id="lampRgb"></span><span class="etch">조명</span></span>
+          <span><span class="lamp" id="lampKraken"></span><span class="etch">크라켄</span></span>
+          <span><span class="lamp" id="lampFans"></span><span class="etch">팬 허브</span></span>
+          <span><span class="lamp" id="lampMon"></span><span class="etch">모니터</span></span>
         </span>
       </div>
     </section>
@@ -431,7 +516,88 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
           </div>
 
           <p class="empty" id="stripEmpty">
-            왼쪽 그림에서 팬·램·그래픽카드·화면을 누르면<br>여기서 조작합니다.</p>
+            왼쪽 그림에서 팬·램·그래픽카드·화면을 누르면 여기서 조작합니다.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="unit" id="cooling">
+      <header>
+        <h2 class="etch">냉각</h2>
+        <span class="sub" id="coolNote">-</span>
+      </header>
+      <div class="cool">
+        <div class="curvePane">
+          <div class="curveHead">
+            <div class="btns" role="tablist" aria-label="곡선 고르기">
+              <button role="tab" data-curve="liquid">수온 → 위·후면 팬 · 펌프</button>
+              <button role="tab" data-curve="gpu">글카 온도 → 글카 라디에이터 팬</button>
+            </div>
+            <div class="legend" id="curveLegend">
+              <span><i class="sw fan"></i>라디에이터 팬</span>
+              <span><i class="sw pump"></i>펌프</span>
+            </div>
+          </div>
+          <div class="chartWrap">
+            <svg id="curveView" viewBox="0 0 560 250" role="group"
+                 aria-label="온도에 따른 세기 곡선. 점을 끌거나 방향키로 고칩니다."></svg>
+          </div>
+          <p class="readout num" id="curveRead">-</p>
+          <p class="hint" style="margin:2px 0 0">점을 끌어 고칩니다 · 빈 곳을 두 번 누르면 점 추가,
+            점을 두 번 누르면 삭제 · 점을 고른 뒤 방향키(Shift 는 5칸)</p>
+
+          <div class="hist">
+            <div class="histHead">
+              <span class="k etch">최근 30분 · 온도</span>
+              <div class="legend">
+                <span><i class="sw liquid"></i>수온</span>
+                <span><i class="sw gpu"></i>글카</span>
+              </div>
+            </div>
+            <div class="chartWrap"><svg id="histTemp" viewBox="0 0 600 120" role="img"
+                 aria-label="최근 30분 수온과 글카 온도"></svg></div>
+            <div class="histHead" style="margin-top:8px">
+              <span class="k etch">CPU 클럭 · 일하는 코어</span>
+              <span class="hint" id="clockNote"></span>
+            </div>
+            <div class="chartWrap"><svg id="histClock" viewBox="0 0 600 90" role="img"
+                 aria-label="최근 30분 CPU 클럭"></svg></div>
+          </div>
+        </div>
+
+        <div class="strip">
+          <div class="scribble">라디에이터 팬</div>
+          <div class="btns" id="fanModes">
+            <button data-fanmode="curve">온도 따라</button>
+            <button data-fanmode="fixed">손으로</button>
+            <button data-fanmode="board">메인보드</button>
+          </div>
+          <div class="row" id="fanFixedRow" hidden>
+            <input type="range" id="fanDuty" min="25" max="100" step="1" value="70"
+                   aria-label="라디에이터 팬 고정 세기">
+            <span class="num" id="fanDutyVal" style="width:38px;text-align:right">70%</span>
+          </div>
+          <div id="ports"></div>
+
+          <div class="scribble" style="margin-top:4px">펌프</div>
+          <div class="btns">
+            <button data-pump="curve">수온 따라</button>
+            <button data-pump="fixed">손으로</button>
+          </div>
+          <div class="row" id="pumpFixedRow" hidden>
+            <input type="range" id="pumpDuty" min="60" max="100" step="1" value="90"
+                   aria-label="펌프 고정 세기">
+            <span class="num" id="pumpDutyVal" style="width:38px;text-align:right">90%</span>
+          </div>
+          <div class="port">
+            <span class="name">크라켄 펌프</span>
+            <span class="rpm num" id="pumpRpm">-</span>
+            <div class="meter pump"><i id="pumpBar"></i></div>
+            <span class="duty num" id="pumpPct">-</span>
+          </div>
+          <label class="sw"><input type="checkbox" id="liquidUntrusted">
+            수온 센서 믿지 않기</label>
+          <p class="hint" id="untrustNote" style="margin:-6px 0 0" hidden></p>
         </div>
       </div>
     </section>
@@ -493,40 +659,16 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
           <p class="hint" id="monitorNote" style="margin:2px 0 0">-</p>
         </div>
       </div>
+
+      <details class="devs">
+        <summary class="etch">조명 장치 <span class="num" id="devCount"></span></summary>
+        <table>
+          <thead><tr><th>이름</th><th>종류</th><th class="n">LED</th></tr></thead>
+          <tbody id="devs"></tbody>
+        </table>
+      </details>
     </section>
 
-    <section class="unit">
-      <header>
-        <h2 class="etch">냉각</h2>
-        <span class="sub" id="fanNote">-</span>
-      </header>
-      <div class="main" style="grid-template-columns:1fr 1fr;gap:14px">
-        <div>
-          <div class="vu" style="margin-bottom:12px">
-            <span class="k etch">수온</span>
-            <div class="meter"><i id="liquidBar"></i></div>
-            <span class="k etch">펌프</span>
-            <div class="meter"><i id="pumpBar"></i></div>
-          </div>
-          <span class="k etch">펌프</span>
-          <div class="btns" style="margin:5px 0 8px">
-            <button data-pump="curve">수온 따라</button>
-            <button data-pump="fixed">손으로</button>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px">
-            <input type="range" id="pumpDuty" min="60" max="100" step="1" value="90">
-            <span class="num" id="pumpDutyVal" style="width:38px;text-align:right">90%</span>
-          </div>
-        </div>
-        <div>
-          <span class="k etch">장치</span>
-          <table style="margin-top:4px">
-            <thead><tr><th>이름</th><th>종류</th><th class="n">LED</th></tr></thead>
-            <tbody id="devs"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
 
     <section class="unit">
       <header>
@@ -901,10 +1043,6 @@ function renderCase(p, zones) {
   }
 }
 
-function pct(v, lo, hi) {
-  return Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100));
-}
-
 let audioTimer = null;
 function startAudio() {
   if (audioTimer) return;
@@ -922,6 +1060,529 @@ function startAudio() {
 }
 function stopAudio() { if (audioTimer) { clearInterval(audioTimer); audioTimer = null; } }
 
+/* ── 냉각: 온도 -> 세기 곡선 편집기 ───────────────────────────────
+   서버가 곡선을 다시 펴서(세기는 온도가 오를수록 줄지 않게) 돌려주므로,
+   끄는 동안에도 같은 규칙으로 밀어 준다 - 놓은 뒤 점이 튀지 않게. */
+const SVGNS = "http://www.w3.org/2000/svg";
+const CURVES = {
+  liquid: {lo: 20, hi: 65, what: "수온", series: [
+    {key: "liquid_curve", cls: "fan", name: "팬"},
+    {key: "pump_curve", cls: "pump", name: "펌프"}]},
+  gpu: {lo: 30, hi: 90, what: "글카", series: [
+    {key: "gpu_curve", cls: "fan", name: "글카 팬"}]},
+};
+const CV = {x0: 40, x1: 548, y0: 12, y1: 222};
+let curveTab = "liquid";
+const edit = {};          // 곡선 이름 -> 지금 그려 둔 점들
+let editHold = 0;         // 보낸 직후엔 서버의 옛 값으로 덮지 않는다
+let curveDrag = null;     // {key, i}
+let curvePick = null;     // 방향키로 고칠 점 {key, i}
+let curveDrawn = "";
+let sendTimer = null;
+
+const sx = (c, t) => CV.x0 + (t - c.lo) / (c.hi - c.lo) * (CV.x1 - CV.x0);
+const sy = (d) => CV.y1 - d / 100 * (CV.y1 - CV.y0);
+
+function floorOf(key) {
+  const f = (lastState && lastState.fans) || {};
+  return key === "pump_curve" ? (f.pump_floor || 60) : (f.floor || 25);
+}
+
+function el(tag, attrs, text) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function curveAt(pts, t) {
+  if (t <= pts[0][0]) return pts[0][1];
+  const n = pts.length - 1;
+  if (t >= pts[n][0]) return pts[n][1];
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[i + 1];
+    if (t <= b[0]) return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
+  }
+  return pts[n][1];
+}
+
+function liquidNow(s) {
+  const k = s.kraken || {};
+  if (!k.ok || (k.state || {}).liquid_untrusted) return null;
+  if (k.status_age == null || k.status_age > 20) return null;
+  return k.liquid;
+}
+function tempNow(s, tab) {
+  return tab === "gpu" ? (s.gpu ? s.gpu.temp : null) : liquidNow(s);
+}
+
+function drawCurveBase(c) {
+  const svg = $("curveView");
+  svg.textContent = "";
+  const g = el("g", {});
+  [0, 25, 50, 75, 100].forEach(function (d) {
+    g.appendChild(el("line", {class: "grid", x1: CV.x0, x2: CV.x1, y1: sy(d), y2: sy(d)}));
+    g.appendChild(el("text", {class: "axis", x: CV.x0 - 6, y: sy(d) + 3.5,
+                              "text-anchor": "end"}, d + "%"));
+  });
+  for (let t = Math.ceil(c.lo / 10) * 10; t <= c.hi; t += 10) {
+    g.appendChild(el("line", {class: "grid", x1: sx(c, t), x2: sx(c, t), y1: CV.y0, y2: CV.y1}));
+    g.appendChild(el("text", {class: "axis", x: sx(c, t), y: CV.y1 + 15,
+                              "text-anchor": "middle"}, t + "°C"));
+  }
+  svg.appendChild(g);
+  svg.appendChild(el("g", {id: "curveLines"}));
+  svg.appendChild(el("g", {id: "curveNow"}));
+  svg.appendChild(el("g", {id: "curveCross", visibility: "hidden"}));
+  svg.appendChild(el("g", {id: "curvePts"}));
+}
+
+function drawCurve() {
+  const c = CURVES[curveTab];
+  const sig = curveTab + JSON.stringify(c.series.map((x) => edit[x.key]));
+  if (sig === curveDrawn) return;
+  if (!curveDrawn.startsWith(curveTab)) drawCurveBase(c);
+  curveDrawn = sig;
+  const lines = $("curveLines"), ptsG = $("curvePts");
+  lines.textContent = ""; ptsG.textContent = "";
+  const labels = [];
+  c.series.forEach(function (s) {
+    const pts = edit[s.key];
+    if (!pts) return;
+    const first = pts[0], last = pts[pts.length - 1];
+    // 곡선 바깥은 끝값 그대로다 - 옅게 그어 「여기서도 이 세기」를 보인다.
+    lines.appendChild(el("path", {class: "line ext " + s.cls,
+      d: "M" + CV.x0 + "," + sy(first[1]) + "H" + sx(c, first[0]) +
+         "M" + sx(c, last[0]) + "," + sy(last[1]) + "H" + CV.x1}));
+    lines.appendChild(el("path", {class: "line " + s.cls,
+      d: pts.map((p, i) => (i ? "L" : "M") + sx(c, p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1)).join("")}));
+    labels.push({y: sy(first[1]) - 7, text: s.name});
+    pts.forEach(function (p, i) {
+      const g = el("g", {class: "pt", tabindex: 0, role: "slider",
+        "data-key": s.key, "data-i": i,
+        "aria-label": s.name + " 곡선 점 " + (i + 1) + ": " + p[0] + "°C",
+        "aria-valuenow": p[1], "aria-valuemin": floorOf(s.key), "aria-valuemax": 100,
+        "aria-valuetext": p[0] + "°C에서 " + p[1] + "%"});
+      g.appendChild(el("circle", {class: "hit", cx: sx(c, p[0]), cy: sy(p[1]), r: 13}));
+      g.appendChild(el("circle", {class: "dot " + s.cls, cx: sx(c, p[0]), cy: sy(p[1]), r: 5}));
+      if (curvePick && curvePick.key === s.key && curvePick.i === i) g.classList.add("on");
+      if (curveDrag && curveDrag.key === s.key && curveDrag.i === i) g.classList.add("drag");
+      ptsG.appendChild(g);
+    });
+  });
+  // 이름표는 곡선 왼쪽 끝 위에. 두 곡선이 같은 높이면 겹치지 않게 아래로 비킨다.
+  labels.sort((a, b) => a.y - b.y);
+  labels.forEach(function (l, i) {
+    if (i && l.y - labels[i - 1].y < 13) l.y = labels[i - 1].y + 13;
+    lines.appendChild(el("text", {class: "end", x: CV.x0 + 6, y: Math.max(CV.y0 + 10, l.y)}, l.text));
+  });
+  if (curvePick) {
+    const back = ptsG.querySelector('[data-key="' + curvePick.key + '"][data-i="' + curvePick.i + '"]');
+    if (back && document.activeElement && document.activeElement.closest &&
+        document.activeElement.closest("#curveView")) back.focus();
+  }
+}
+
+function drawCurveNow(s) {
+  const c = CURVES[curveTab], g = $("curveNow");
+  if (!g) return;
+  g.textContent = "";
+  const t = tempNow(s, curveTab);
+  if (t == null) {
+    $("curveRead").textContent = c.what + " 온도를 몰라 팬은 " +
+      (((s.fans || {}).safe) || 80) + "% 로 돕니다";
+    return;
+  }
+  const x = sx(c, Math.max(c.lo, Math.min(c.hi, t)));
+  g.appendChild(el("line", {class: "now", x1: x, x2: x, y1: CV.y0, y2: CV.y1}));
+  const bits = [];
+  c.series.forEach(function (sr) {
+    const pts = edit[sr.key];
+    if (!pts) return;
+    const d = Math.max(floorOf(sr.key), Math.round(curveAt(pts, t)));
+    g.appendChild(el("circle", {class: "dot " + sr.cls, cx: x, cy: sy(d), r: 4}));
+    bits.push(sr.name + " " + d + "%");
+  });
+  const lbl = "지금 " + t.toFixed(t % 1 ? 1 : 0) + "°C";
+  g.appendChild(el("text", {class: "nowLbl", x: x + (x > CV.x1 - 90 ? -6 : 6), y: CV.y0 + 11,
+    "text-anchor": x > CV.x1 - 90 ? "end" : "start"}, lbl));
+  $("curveRead").textContent = lbl + " → 곡선이 원하는 세기 " + bits.join(" · ");
+}
+
+function svgPoint(svg, e) {
+  const p = svg.createSVGPoint();
+  p.x = e.clientX; p.y = e.clientY;
+  return p.matrixTransform(svg.getScreenCTM().inverse());
+}
+
+// 점 하나를 옮기고, 세기가 거꾸로 가지 않게 앞뒤 점을 밀어 준다.
+function movePoint(key, i, t, d) {
+  const c = CURVES[curveTab], pts = edit[key];
+  const lo = i ? pts[i - 1][0] + 1 : c.lo, hi = i < pts.length - 1 ? pts[i + 1][0] - 1 : c.hi;
+  pts[i][0] = Math.round(Math.max(lo, Math.min(hi, t)));
+  pts[i][1] = Math.round(Math.max(floorOf(key), Math.min(100, d)));
+  for (let j = i + 1; j < pts.length; j++) pts[j][1] = Math.max(pts[j][1], pts[i][1]);
+  for (let j = i - 1; j >= 0; j--) pts[j][1] = Math.min(pts[j][1], pts[i][1]);
+}
+
+function sendCurve(key, now) {
+  editHold = Date.now() + 2500;
+  clearTimeout(sendTimer);
+  const go = function () {
+    const body = {}; body[key] = edit[key];
+    if (key === "pump_curve") sendKraken(body); else post("/api/fans", body);
+  };
+  if (now) go(); else sendTimer = setTimeout(go, 400);
+}
+
+function curveTip(s, e) {
+  const svg = $("curveView"), c = CURVES[curveTab], g = $("curveCross");
+  const p = svgPoint(svg, e);
+  if (curveDrag || p.x < CV.x0 || p.x > CV.x1 || p.y < CV.y0 || p.y > CV.y1) {
+    g.setAttribute("visibility", "hidden");
+    return;
+  }
+  const t = c.lo + (p.x - CV.x0) / (CV.x1 - CV.x0) * (c.hi - c.lo);
+  const bits = c.series.filter((sr) => edit[sr.key]).map(function (sr) {
+    return sr.name + " " + Math.max(floorOf(sr.key), Math.round(curveAt(edit[sr.key], t))) + "%";
+  });
+  const text = Math.round(t) + "°C  " + bits.join("  ");
+  g.textContent = "";
+  g.appendChild(el("line", {class: "cross", x1: p.x, x2: p.x, y1: CV.y0, y2: CV.y1}));
+  const w = text.length * 6.6 + 14, left = p.x + w + 10 > CV.x1;
+  const bx = left ? p.x - w - 8 : p.x + 8;
+  g.appendChild(el("rect", {class: "tipBg", x: bx, y: CV.y1 - 26, width: w, height: 20, rx: 3}));
+  g.appendChild(el("text", {class: "tip", x: bx + 7, y: CV.y1 - 12}, text));
+  g.setAttribute("visibility", "visible");
+}
+
+(function wireCurve() {
+  const svg = $("curveView");
+  document.querySelectorAll("[data-curve]").forEach(function (b) {
+    b.onclick = function () {
+      curveTab = b.dataset.curve; curvePick = null; curveDrawn = "";
+      if (lastState) render(lastState);
+    };
+  });
+  svg.addEventListener("pointerdown", function (e) {
+    const pt = e.target.closest(".pt");
+    if (!pt) return;
+    e.preventDefault();
+    curveDrag = curvePick = {key: pt.dataset.key, i: +pt.dataset.i};
+    svg.setPointerCapture(e.pointerId);
+    curveDrawn = ""; drawCurve();
+  });
+  svg.addEventListener("pointermove", function (e) {
+    if (!curveDrag) { if (lastState) curveTip(lastState, e); return; }
+    const c = CURVES[curveTab], p = svgPoint(svg, e);
+    movePoint(curveDrag.key, curveDrag.i,
+              c.lo + (p.x - CV.x0) / (CV.x1 - CV.x0) * (c.hi - c.lo),
+              (CV.y1 - p.y) / (CV.y1 - CV.y0) * 100);
+    drawCurve();
+    if (lastState) drawCurveNow(lastState);
+  });
+  const drop = function () {
+    if (!curveDrag) return;
+    const key = curveDrag.key;
+    curveDrag = null; curveDrawn = ""; drawCurve();
+    sendCurve(key, true);
+  };
+  svg.addEventListener("pointerup", drop);
+  svg.addEventListener("pointercancel", drop);
+  svg.addEventListener("pointerleave", function () {
+    $("curveCross") && $("curveCross").setAttribute("visibility", "hidden");
+  });
+  svg.addEventListener("dblclick", function (e) {
+    const c = CURVES[curveTab], pt = e.target.closest(".pt");
+    if (pt) {
+      const pts = edit[pt.dataset.key];
+      if (pts.length <= 2) { toast("점은 두 개 아래로 줄일 수 없습니다"); return; }
+      pts.splice(+pt.dataset.i, 1);
+      curvePick = null; curveDrawn = ""; drawCurve(); sendCurve(pt.dataset.key, true);
+      return;
+    }
+    const p = svgPoint(svg, e);
+    if (p.x < CV.x0 || p.x > CV.x1 || p.y < CV.y0 || p.y > CV.y1) return;
+    const t = Math.round(c.lo + (p.x - CV.x0) / (CV.x1 - CV.x0) * (c.hi - c.lo));
+    const d = (CV.y1 - p.y) / (CV.y1 - CV.y0) * 100;
+    // 두 곡선이 있으면 누른 자리에서 더 가까운 곡선에 넣는다.
+    let best = null;
+    c.series.forEach(function (sr) {
+      const pts = edit[sr.key];
+      if (!pts) return;
+      const gap = Math.abs(curveAt(pts, t) - d);
+      if (!best || gap < best.gap) best = {key: sr.key, gap: gap};
+    });
+    if (!best) return;
+    const pts = edit[best.key];
+    if (pts.length >= 8) { toast("점은 여덟 개까지입니다"); return; }
+    if (pts.some((q) => Math.abs(q[0] - t) < 1)) return;
+    // 새 점은 이웃 사이에 끼운다. 끌 때처럼 이웃을 밀면 점 하나 넣었는데 곡선 끝이 내려간다.
+    pts.push([t, 0]);
+    pts.sort((a, b) => a[0] - b[0]);
+    const at = pts.findIndex((q) => q[0] === t);
+    const lo = at ? pts[at - 1][1] : floorOf(best.key);
+    const hi = at < pts.length - 1 ? pts[at + 1][1] : 100;
+    pts[at][1] = Math.round(Math.max(lo, Math.min(hi, d)));
+    curveDrawn = ""; drawCurve(); sendCurve(best.key, true);
+  });
+  svg.addEventListener("keydown", function (e) {
+    const pt = e.target.closest && e.target.closest(".pt");
+    if (!pt) return;
+    const key = pt.dataset.key, i = +pt.dataset.i, p = edit[key][i];
+    const n = e.shiftKey ? 5 : 1;
+    const moves = {ArrowUp: [0, n], ArrowDown: [0, -n], ArrowRight: [n, 0], ArrowLeft: [-n, 0]};
+    if (e.key === "Delete" || e.key === "Backspace") {
+      if (edit[key].length <= 2) return;
+      edit[key].splice(i, 1);
+      curvePick = null;
+    } else if (moves[e.key]) {
+      movePoint(key, i, p[0] + moves[e.key][0], p[1] + moves[e.key][1]);
+      curvePick = {key: key, i: i};
+    } else return;
+    e.preventDefault();
+    curveDrawn = ""; drawCurve(); sendCurve(key, false);
+    if (lastState) drawCurveNow(lastState);
+  });
+  svg.addEventListener("focusin", function (e) {
+    const pt = e.target.closest && e.target.closest(".pt");
+    if (pt) curvePick = {key: pt.dataset.key, i: +pt.dataset.i};
+  });
+})();
+
+document.querySelectorAll("[data-fanmode]").forEach(function (b) {
+  b.onclick = () => post("/api/fans", {mode: b.dataset.fanmode});
+});
+$("fanDuty").addEventListener("pointerdown", () => dragging = true);
+$("fanDuty").addEventListener("pointerup", () => dragging = false);
+$("fanDuty").oninput = function () {
+  $("fanDutyVal").textContent = $("fanDuty").value + "%";
+  post("/api/fans", {duty: $("fanDuty").value});
+};
+$("liquidUntrusted").onchange = () =>
+  sendKraken({liquid_untrusted: $("liquidUntrusted").checked});
+
+// 포트 이름은 케이스 그림의 자리 배치에서 온다. 「위 팬 1 · 위 팬 2」는 「위 팬 1·2」로 줄인다.
+function portName(i, layout) {
+  const spots = Object.keys(layout || {}).filter((sp) => (layout[sp] || "")[1] === String(i)).sort();
+  if (!spots.length) return "포트 " + (i + 1) + " (자리 안 맞춤)";
+  const groups = {}, order = [];
+  spots.forEach(function (sp) {
+    const m = (SPOT_NAME[sp] || sp).match(/^(.*?)\s*(\d+)$/);
+    const k = m ? m[1] : (SPOT_NAME[sp] || sp);
+    if (!groups[k]) { groups[k] = []; order.push(k); }
+    if (m) groups[k].push(m[2]);
+  });
+  return order.map((k) => k + (groups[k].length ? " " + groups[k].join("·") : "")).join(", ");
+}
+
+const SRC_NAME = {liquid: "수온", gpu: "글카 온도"};
+
+function renderCooling(s) {
+  const f = s.fans, k = s.kraken || {}, ks = k.state || {};
+  const fs = (f && f.state) || {};
+
+  document.querySelectorAll("[data-curve]").forEach(function (b) {
+    b.classList.toggle("on", b.dataset.curve === curveTab);
+    b.setAttribute("aria-selected", b.dataset.curve === curveTab);
+  });
+  $("curveLegend").hidden = curveTab !== "liquid";
+  if (!curveDrag && Date.now() > editHold) {
+    [["liquid_curve", fs.liquid_curve], ["gpu_curve", fs.gpu_curve],
+     ["pump_curve", ks.pump_curve]].forEach(function (pair) {
+      if (pair[1]) edit[pair[0]] = pair[1].map((p) => [p[0], p[1]]);
+    });
+  }
+  drawCurve();
+  drawCurveNow(s);
+
+  document.querySelectorAll("[data-fanmode]").forEach(function (b) {
+    b.classList.toggle("on", b.dataset.fanmode === fs.mode);
+    b.disabled = !f;
+  });
+  $("fanFixedRow").hidden = fs.mode !== "fixed";
+  if (!dragging && fs.duty != null) {
+    $("fanDuty").min = (f && f.floor) || 25;
+    $("fanDuty").value = fs.duty;
+    $("fanDutyVal").textContent = fs.duty + "%";
+  }
+
+  const ports = (f && f.ports) || [];
+  $("ports").innerHTML = !f
+    ? '<p class="empty">팬 제어는 대시보드를 새 코드로 다시 켠 뒤에 보입니다.</p>'
+    : !f.ok ? '<p class="err">팬 허브를 못 잡음 — ' + esc(f.error || "확인 중") + "</p>"
+    : ports.map(function (p, i) {
+      const board = fs.mode === "board";
+      const spinning = p.rpm > 0;
+      const lamp = p.unknown.length ? "warn" : spinning ? "ok" : (board || p.duty) ? "warn" : "";
+      let why = board ? "메인보드가 정함"
+        : fs.mode === "fixed" ? "손으로 고정"
+        : p.sources.map((x) => SRC_NAME[x] || x).join(" · ") + " 따라";
+      if (p.unknown.length) why = p.unknown.map((x) => SRC_NAME[x]).join(" · ") +
+        "를 몰라 " + f.safe + "% 로 올림";
+      else if (!board && p.target != null && p.duty != null && p.target < p.duty)
+        why += " · " + p.target + "% 로 천천히 내리는 중";
+      if (!spinning) why += " · 회전수 안 읽힘(팬 없음이나 회전수 선 빠짐)";
+      return '<div class="port">' +
+        '<span class="name"><span class="lamp ' + lamp + '"></span>' + esc(portName(i, f.layout)) + "</span>" +
+        '<span class="rpm num">' + (p.rpm == null ? "-" : p.rpm + " rpm") + "</span>" +
+        '<div class="meter fan"><i style="width:' + (board ? 0 : (p.duty || 0)) + '%"></i></div>' +
+        '<span class="duty num">' + (board ? "-" : (p.duty == null ? "-" : p.duty + "%")) + "</span>" +
+        '<span class="why">' + esc(why) + "</span></div>";
+    }).join("");
+
+  document.querySelectorAll("[data-pump]").forEach(function (b) {
+    b.classList.toggle("on", b.dataset.pump === ks.pump_mode);
+  });
+  $("pumpFixedRow").hidden = ks.pump_mode !== "fixed";
+  $("pumpRpm").textContent = k.ok ? (k.pump_rpm || 0) + " rpm" : "-";
+  $("pumpBar").style.width = (k.ok ? (k.pump_duty || 0) : 0) + "%";
+  $("pumpPct").textContent = k.ok ? (k.pump_duty || 0) + "%" : "-";
+  if (!dragging) {
+    $("pumpDuty").value = ks.pump_duty || 90;
+    $("pumpDutyVal").textContent = (ks.pump_duty || 90) + "%";
+  }
+  const untrusted = !!ks.liquid_untrusted;
+  $("liquidUntrusted").checked = untrusted;
+  $("untrustNote").hidden = !untrusted;
+  $("untrustNote").textContent = "펌프 100% · 수온 따르는 팬 " + ((f && f.safe) || 80) +
+    "% 로 고정" + (ks.liquid_note ? " — " + ks.liquid_note : "");
+
+  const live = liquidNow(s);
+  $("coolNote").textContent = !k.ok ? "크라켄: " + (k.error || "연결 확인 중")
+    : (live == null ? "수온 모름" : "수온 " + live.toFixed(1) + "°C") +
+      " · 펌프 " + (k.pump_rpm || 0) + " rpm" +
+      (k.fan_rpm === 0 ? " · 크라켄에 직접 물린 팬 없음" : "");
+}
+
+/* ── 최근 30분 ── */
+const HV = {x0: 30, x1: 546};
+let hist = null;
+
+function histX(t, now) { return HV.x0 + (1 - (now - t) / 1800) * (HV.x1 - HV.x0); }
+
+function histPath(rows, now, key, y) {
+  let d = "", pen = false;
+  rows.forEach(function (r) {
+    if (r[key] == null) { pen = false; return; }
+    d += (pen ? "L" : "M") + histX(r.t, now).toFixed(1) + "," + y(r[key]).toFixed(1);
+    pen = true;
+  });
+  return d;
+}
+
+function histAxis(svg, now, yb) {
+  [30, 20, 10, 0].forEach(function (m) {
+    const x = histX(now - m * 60, now);
+    svg.appendChild(el("line", {class: "grid", x1: x, x2: x, y1: 6, y2: yb}));
+    svg.appendChild(el("text", {class: "axis", x: x, y: yb + 13,
+      "text-anchor": m === 30 ? "start" : m ? "middle" : "end"}, m ? "-" + m + "분" : "지금"));
+  });
+}
+
+function drawHist() {
+  const rows = (hist && hist.rows) || [];
+  const now = rows.length ? rows[rows.length - 1].t : Date.now() / 1000;
+  const T = $("histTemp"), C = $("histClock");
+  T.textContent = ""; C.textContent = "";
+  if (!rows.length) {
+    T.appendChild(el("text", {class: "axis", x: 300, y: 62, "text-anchor": "middle"},
+      hist ? "모으는 중 — 10초마다 한 점" : "대시보드를 새 코드로 다시 켜면 기록이 쌓입니다"));
+    $("clockNote").textContent = "";
+    return;
+  }
+  // 온도: 위아래 10도 단위로 넉넉히. 한 축, 단위는 둘 다 °C.
+  const temps = rows.flatMap((r) => [r.liquid, r.gpu]).filter((v) => v != null);
+  let lo = Math.floor((Math.min.apply(null, temps.concat([30])) - 2) / 10) * 10;
+  let hi = Math.ceil((Math.max.apply(null, temps.concat([50])) + 2) / 10) * 10;
+  const ty0 = 8, ty1 = 100;
+  const ty = (v) => ty1 - (v - lo) / (hi - lo) * (ty1 - ty0);
+  histAxis(T, now, ty1);
+  for (let v = lo; v <= hi; v += 10) {
+    T.appendChild(el("line", {class: "grid", x1: HV.x0, x2: HV.x1, y1: ty(v), y2: ty(v)}));
+    T.appendChild(el("text", {class: "axis", x: HV.x0 - 5, y: ty(v) + 3.5, "text-anchor": "end"}, v + "°"));
+  }
+  const last = rows[rows.length - 1];
+  const ends = [];
+  [["liquid", "수온"], ["gpu", "글카"]].forEach(function (pair) {
+    T.appendChild(el("path", {class: "line " + pair[0], d: histPath(rows, now, pair[0], ty)}));
+    if (last[pair[0]] != null) ends.push({y: ty(last[pair[0]]) + 4, text: pair[1] + " " + Math.round(last[pair[0]]) + "°"});
+  });
+  ends.sort((a, b) => a.y - b.y);
+  ends.forEach(function (e, i) {
+    if (i && e.y - ends[i - 1].y < 12) e.y = ends[i - 1].y + 12;
+    T.appendChild(el("text", {class: "end", x: HV.x1 + 6, y: e.y}, e.text));
+  });
+
+  // 클럭: 0 부터. 기준 클럭 아래로 깎인 순간은 바닥에 빨간 띠로.
+  const ghz = rows.map((r) => r.ghz).filter((v) => v != null);
+  const base = ((lastState || {}).cpu || {}).clock ? lastState.cpu.clock.base_ghz : 3.4;
+  const cy0 = 8, cy1 = 72, top = Math.max(6, Math.ceil(Math.max.apply(null, ghz.concat([base]))));
+  const cy = (v) => cy1 - v / top * (cy1 - cy0);
+  histAxis(C, now, cy1);
+  [0, 2, 4, 6].filter((v) => v <= top).forEach(function (v) {
+    C.appendChild(el("text", {class: "axis", x: HV.x0 - 5, y: cy(v) + 3.5, "text-anchor": "end"}, v));
+  });
+  C.appendChild(el("line", {class: "base", x1: HV.x0, x2: HV.x1, y1: cy(base), y2: cy(base)}));
+  C.appendChild(el("text", {class: "axis", x: HV.x0 + 4, y: cy(base) + 11}, "기준 " + base + "GHz"));
+  const step = (HV.x1 - HV.x0) * ((hist.every || 10) / 1800);
+  let limited = 0;
+  rows.forEach(function (r) {
+    if (!r.limited) return;
+    limited++;
+    C.appendChild(el("rect", {class: "limited", x: histX(r.t, now) - step / 2, y: cy1 - 5,
+                              width: Math.max(2, step), height: 5}));
+  });
+  C.appendChild(el("path", {class: "line clock", d: histPath(rows, now, "ghz", cy)}));
+  if (last.ghz != null) C.appendChild(el("text", {class: "end", x: HV.x1 + 6, y: cy(last.ghz) + 4},
+                                          last.ghz.toFixed(1) + "GHz"));
+  $("clockNote").textContent = limited
+    ? "빨간 띠 = 바쁜 코어가 기준 클럭 아래로 깎인 때(열·전력 제한 의심) · " + limited + "번"
+    : "30분 동안 클럭이 깎인 적 없음";
+  T.appendChild(el("g", {id: "histCrossT"}));
+  C.appendChild(el("g", {id: "histCrossC"}));
+}
+
+function histTip(e) {
+  const rows = (hist && hist.rows) || [];
+  if (!rows.length) return;
+  const svg = e.currentTarget, p = svgPoint(svg, e);
+  const now = rows[rows.length - 1].t;
+  let best = null;
+  rows.forEach(function (r) {
+    const dx = Math.abs(histX(r.t, now) - p.x);
+    if (!best || dx < best.dx) best = {dx: dx, r: r};
+  });
+  const r = best.r, x = histX(r.t, now);
+  const ago = Math.round((now - r.t) / 60);
+  const fmt = (v, u) => v == null ? "-" : (Math.round(v * 10) / 10) + u;
+  [["histCrossT", 100, (ago ? ago + "분 전" : "지금") + "  수온 " + fmt(r.liquid, "°") +
+      "  글카 " + fmt(r.gpu, "°") + "  팬 " + fmt(r.fan_liquid, "%") + " / " + fmt(r.fan_gpu, "%")],
+   ["histCrossC", 72, "CPU " + fmt(r.ghz, "GHz") + (r.limited ? "  제한" : "")]].forEach(function (a) {
+    const g = $(a[0]);
+    if (!g) return;
+    g.textContent = "";
+    g.appendChild(el("line", {class: "cross", x1: x, x2: x, y1: 6, y2: a[1]}));
+    const w = a[2].length * 6.4 + 14, bx = x + w + 10 > HV.x1 ? x - w - 8 : x + 8;
+    g.appendChild(el("rect", {class: "tipBg", x: bx, y: 6, width: w, height: 18, rx: 3}));
+    g.appendChild(el("text", {class: "tip", x: bx + 7, y: 19}, a[2]));
+  });
+}
+["histTemp", "histClock"].forEach(function (id) {
+  $(id).addEventListener("pointermove", histTip);
+  $(id).addEventListener("pointerleave", function () {
+    ["histCrossT", "histCrossC"].forEach((g) => $(g) && ($(g).textContent = ""));
+  });
+});
+
+async function loadHist() {
+  try {
+    const r = await fetch("/api/history");
+    hist = r.ok ? await r.json() : null;
+  } catch (e) { hist = null; }
+  drawHist();
+}
+
 function render(s) {
   lastState = s;
   const k = s.kraken || {};
@@ -936,25 +1597,26 @@ function render(s) {
     : (k.liquid || 0).toFixed(1) + '<small>°C</small>';
   $("bLiquid").title = untrusted && k.ok
     ? why + " · 센서가 말하는 값 " + (k.liquid || 0).toFixed(1) + "°C" : "";
-  $("bPump").innerHTML = k.ok ? (k.pump_duty || 0) + '<small>%</small>' : "--";
-  $("bCpu").innerHTML  = (cpu.util || 0).toFixed(0) + '<small>%</small>';
-  $("bGpu").innerHTML  = gpu ? gpu.temp + '<small>°C</small>' : "--";
+  $("bPump").innerHTML = k.ok ? (k.pump_duty || 0) + '<small>% · ' + (k.pump_rpm || 0) + "rpm</small>" : "--";
+  const spun = ((s.fans || {}).ports || []).map((p) => p.rpm).filter((r) => r > 0);
+  $("bFans").innerHTML = spun.length
+    ? Math.round(spun.reduce((a, b) => a + b, 0) / spun.length) + "<small>rpm</small>" : "--";
+  const clk = cpu.clock;
+  $("bCpu").innerHTML = clk && clk.ghz
+    ? clk.ghz.toFixed(1) + "<small>GHz · " + (cpu.util || 0).toFixed(0) + "%</small>" +
+      (clk.limited ? '<span class="lamp bad"></span>' : "")
+    : (cpu.util || 0).toFixed(0) + "<small>%</small>";
+  $("bCpu").title = clk && clk.limited
+    ? "바쁜 코어가 기준 " + clk.base_ghz + "GHz 아래 — 열·전력 제한 의심" : "";
+  $("bGpu").innerHTML  = gpu ? gpu.temp + "<small>°C · " + gpu.util + "%</small>" : "--";
   $("lampRgb").className = "lamp " + (s.connected ? "ok" : "bad");
   $("lampKraken").className = "lamp " + (k.ok ? "ok" : "bad");
+  $("lampFans").className = "lamp " + (!s.fans ? "" : s.fans.ok ? "ok" : "bad");
   const mOn = !s.monitor || s.monitor.on !== false;
   $("lampMon").className = "lamp " + (mOn ? "ok" : "");
   $("err").textContent = s.error ? "조명 오류: " + s.error : "";
 
-  $("liquidBar").style.width = (k.ok && !untrusted ? pct(k.liquid, 30, 60) : 0) + "%";
-  $("pumpBar").style.width   = (k.ok ? (k.pump_duty || 0) : 0) + "%";
-  $("fanNote").textContent = (k.ok
-    ? (k.pump_rpm || 0) + " rpm" +
-      (k.fan_rpm === 0 ? " · 크라켄에 직접 물린 팬 없음" : "")
-    : (k.error || "연결 확인 중")) +
-    (untrusted ? " · " + why + " - 수온 곡선 안 쓰고 펌프 100% 고정" : "");
-  document.querySelectorAll("[data-pump]").forEach(function (b) {
-    b.classList.toggle("on", b.dataset.pump === ks.pump_mode);
-  });
+  renderCooling(s);
 
   document.querySelectorAll("#modes button, #soundModes button").forEach(function (b) {
     b.classList.toggle("on", b.dataset.mode === s.state.mode);
@@ -965,8 +1627,6 @@ function render(s) {
   if (!dragging) {
     $("speed").value = s.state.speed;
     $("speedVal").textContent = (+s.state.speed).toFixed(1);
-    $("pumpDuty").value = ks.pump_duty || 90;
-    $("pumpDutyVal").textContent = (ks.pump_duty || 90) + "%";
     $("mirrorBox").value = ks.mirror_box || 640;
     $("mirrorBoxVal").textContent = ks.mirror_box || 640;
   }
@@ -1001,6 +1661,7 @@ function render(s) {
     return "<tr><td>" + esc(d.name) + '</td><td style="color:var(--etch-dim)">' +
       d.type + '</td><td class="n num">' + d.leds + "</td></tr>";
   }).join("");
+  $("devCount").textContent = (s.devices || []).length || "";
 
   renderCase(s.parts, s.zones);
   renderLcdShot(k);
@@ -1034,6 +1695,8 @@ async function tick() {
 }
 tick();
 setInterval(tick, 500);
+loadHist();
+setInterval(loadHist, 10000);
 </script>
 </body>
 </html>

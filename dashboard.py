@@ -454,6 +454,7 @@ def run_effect(hub, safe, ram):
 
         with lock:
             snapshot["zones"] = zone_swatches(colors, zones)
+            snapshot["fan_colors"] = parts.ring_colors(colors)
 
         time.sleep(effects.DELAY)
 
@@ -1005,6 +1006,7 @@ def api_state():
         "connected": snap["connected"],
         "error": snap["error"],
         "zones": snap["zones"],
+        "fan_colors": snap.get("fan_colors", {}),
         "devices": snap["devices"],
         "synced": snap["synced"],
         "ram": snap["ram"],

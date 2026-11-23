@@ -166,6 +166,25 @@ class Parts:
     def _persist(self):
         save({"map": self.map, "colors": self.colors})
 
+    def ring_colors(self, colors):
+        """각 링에 실제로 전송한 색 배열에서 가운데 LED를 고른다."""
+        result = {}
+        for spot, slot in self.map.items():
+            parsed = fan.parse_slot(slot)
+            if not parsed:
+                continue
+            rings = []
+            for ring in (0, 1):
+                indices = fan.slot_leds(*parsed, ring=ring)
+                index = indices[len(indices) // 2]
+                if index >= len(colors):
+                    break
+                c = colors[index]
+                rings.append(f"{c.red:02x}{c.green:02x}{c.blue:02x}")
+            if len(rings) == 2:
+                result[spot] = rings
+        return result
+
     def snapshot(self):
         return {
             "map": dict(self.map),

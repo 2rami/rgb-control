@@ -22,6 +22,7 @@ import curve
 import effects
 import fan
 import kraken as kr
+import keychron
 import radfan
 import sensors
 import log as log_mod
@@ -178,6 +179,9 @@ playlists = pl_mod.Playlists()
 # 모니터가 꺼지면 조명도 끈다. 보는 사람이 없는데 방을 밝힐 이유가 없고,
 # 잘 때 눈부시다. 켜지면 원래대로 돌아온다.
 monitor = None
+
+# 키크론 키보드. OpenRGB 밖이라 따로 붙는다. 다른 장치와 같은 평균색을 받는다.
+keyboard = keychron.Follower()
 
 
 BLACK = RGBColor(0, 0, 0)
@@ -451,6 +455,8 @@ def run_effect(hub, safe, ram):
         if sync and (flipped or tick % SYNC_EVERY == 0):
             paint_targets(safe + (ram if use_ram else []), colors,
                           prepared, failed, solid)
+            one = average(live_colors(colors))
+            keyboard.show((one.red, one.green, one.blue))
 
         with lock:
             snapshot["zones"] = zone_swatches(colors, zones)
@@ -761,7 +767,10 @@ def kraken_once(k):
         # 모니터가 꺼졌으면 LCD 도 쉰다. 아무도 안 보는데 초당 서른 장을
         # 보낼 이유가 없다. 다만 그렇게 할지는 따로 고를 수 있다.
         stop_video()
-        return 1.0        # 화면은 장치 기본 그대로 둔다
+        # 장만 끊으면 장치가 NZXT 기본 화면을 밝게 띄운다. 끈 것으로 보이게 어둡게 한다.
+        k.sleep_screen(True)
+        return 1.0
+    k.sleep_screen(False)
 
     # 만드는 쪽이 준비해 둔 최신 한 장. 없으면 나올 때까지 잠깐 기다린다 -
     # 예전처럼 2ms 마다 다시 보러 오면 화면이 쉬는 동안에도 초당 500번 돈다.
@@ -1015,6 +1024,7 @@ def api_state():
         "gpu": gpu.read(),
         "audio": effects.audio_status(),
         "monitor": monitor.snapshot() if monitor else {"ok": False, "on": True},
+        "keyboard": keyboard.snapshot(),
         "parts": parts.snapshot(),
         "playlists": playlists.snapshot(),
         "kraken": {

@@ -280,22 +280,33 @@ def send_fast(dev, data, kind=KIND_Q565):
     _ack(dev, [0x36, 0x02], (0x37, 0x02), "빠른 경로 종료")
 
 
-def read_orientation(dev):
-    """장치에 저장된 화면 방향을 읽는다 (0~3, 한 칸이 90도).
+def read_screen(dev):
+    """장치에 저장된 화면 방향(0~3, 한 칸이 90도)과 밝기(0~100)를 읽는다.
 
     패널이 돌아간 채로 달려 있어서, 보내기 전에 그만큼 미리 돌려놔야
     똑바로 보인다. liquidctl 의 이미지 경로도 같은 보정을 한다
     (_prepare_static_file 의 rotate(rotation * -90)).
     이걸 빼먹으면 화면이 90도 누워서 나온다.
+    밝기는 화면을 재웠다 깨울 때 돌아갈 값이다(Kraken.sleep_screen).
     """
     box = {}
 
     def parse(msg):
         box["orientation"] = msg[0x1A]
+        box["brightness"] = msg[0x18]
 
     dev._write([0x30, 0x01])
     dev._read_until({b"\x31\x01": parse})
-    return box.get("orientation", 0)
+    return box.get("orientation", 0), box.get("brightness")
+
+
+def read_orientation(dev):
+    return read_screen(dev)[0]
+
+
+def write_screen(dev, brightness, orientation):
+    """밝기와 방향을 함께 적는다. 장치는 둘을 한 명령으로만 받는다(liquidctl set_screen 과 같은 바이트)."""
+    dev._write([0x30, 0x02, 0x01, int(brightness), 0x0, 0x0, 0x1, int(orientation)])
 
 
 def open_device():

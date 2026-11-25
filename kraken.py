@@ -91,6 +91,9 @@ class Kraken:
         self.ctx = None
         self.stream = None
         self.orientation = 0
+        # 화면을 깨울 때 돌아갈 밝기와, 지금 재워 둔 상태인지(sleep_screen).
+        self.brightness = 100
+        self.dimmed = False
         self.lock = threading.Lock()
         self._last_show = 0.0
         self._min_gap = 1.0 / LCD_MAX_FPS
@@ -205,7 +208,10 @@ class Kraken:
         if self.stream is None:
             if not self.dev.bulk_device:
                 self.dev.bulk_device = lcd.find_bulk()
-            self.orientation = L.read_orientation(self.dev)
+            self.orientation, bright = L.read_screen(self.dev)
+            # 0 은 재운 채로 끝난 지난 실행이 남긴 값이다. 그 0 으로 깨우면 영영 어둡다.
+            self.dimmed = bright == 0
+            self.brightness = bright or 100
             self.stream = L.Stream(self.dev)
             try:
                 import q565_rust  # noqa: F401
@@ -214,6 +220,20 @@ class Kraken:
                 # 옛 방식으로도 그림은 나온다. 다만 오래 쓰면 장치가 상한다.
                 self.fast = False
         return self.stream
+
+    def sleep_screen(self, asleep):
+        """화면을 재우거나 깨운다. 바뀔 때만 장치에 보낸다.
+
+        장을 안 보내기만 하면 장치가 제 화면(NZXT 기본 수온 화면)을 밝게
+        띄운다. 그래서 재울 때는 밝기를 0 으로 내리고, 깨울 때 읽어 둔
+        밝기로 되돌린다.
+        """
+        if asleep == self.dimmed:
+            return
+        self.screen_ready()
+        with self.lock:
+            L.write_screen(self.dev, 0 if asleep else self.brightness, self.orientation)
+        self.dimmed = asleep
 
     def show_raw(self, data):
         """이미 Q565 로 만들어진 바이트를 그대로 보낸다.

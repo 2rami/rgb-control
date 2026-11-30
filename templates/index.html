@@ -333,6 +333,33 @@ details.devs table { margin-top: 6px; }
 .hint { font-size: 11px; color: var(--etch-dim); line-height: 1.8; }
 .err { color: var(--lamp-bad); font-size: 12px; }
 
+/* ── 방 조명 ── 방 하나가 채널 스트립 한 줄. 색을 내는 것은 방의 실제 색(점)뿐이다. */
+.room {
+  display: grid; grid-template-columns: 196px minmax(0,1fr); gap: 10px 18px;
+  padding: 13px 0; border-top: 1px solid #0a0c0e;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+}
+.room:first-child { border-top: 0; box-shadow: none; padding-top: 2px; }
+.room:last-child { padding-bottom: 0; }
+.roomHead { display: flex; flex-direction: column; gap: 9px; align-items: flex-start; min-width: 0; }
+.roomName { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--etch-hi);
+            max-width: 100%; }
+.roomName b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roomName .etch { font-size: 9px; color: var(--etch-dim); }
+.bulb {
+  width: 11px; height: 11px; border-radius: 50%; flex: none; display: inline-block;
+  background: #23262a; box-shadow: inset 0 1px 2px rgba(0,0,0,.8);
+}
+.roomBody { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.knobs { display: grid; grid-template-columns: 50px minmax(0,1fr) 52px; gap: 5px 10px; align-items: center; }
+.knobs .k { font-size: 10px; color: var(--etch-dim); }
+.knobs .v { font-size: 12px; text-align: right; color: var(--etch); }
+.knobs input[type=color] { height: 24px; }
+.bulbs { display: flex; flex-wrap: wrap; gap: 3px 14px; font-size: 11px; color: var(--etch-dim); }
+.bulbs span { display: inline-flex; align-items: center; gap: 6px; }
+.bulbs .bulb { width: 8px; height: 8px; }
+@media (max-width: 900px) { .room { grid-template-columns: minmax(0,1fr); } }
+
 .toast {
   position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
   background: #23282e; color: var(--etch-hi); border: 1px solid #000;
@@ -667,6 +694,14 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
           <tbody id="devs"></tbody>
         </table>
       </details>
+    </section>
+
+    <section class="unit">
+      <header>
+        <h2 class="etch">방 조명</h2>
+        <span class="sub" id="hueNote">-</span>
+      </header>
+      <div id="hueRooms"></div>
     </section>
 
 
@@ -1583,6 +1618,120 @@ async function loadHist() {
   drawHist();
 }
 
+/* ── 방 조명 (Hue) ────────────────────────────────────────────────
+   서버가 아직 못 보낸 바꿈을 이미 된 것처럼 돌려주므로, 막대를 놓은 뒤
+   옛 값으로 튀지 않는다. 끄는 동안에만 서버 값으로 덮지 않는다. */
+let hueBuilt = null;
+
+async function sendHue(body) {
+  const r = await post("/api/hue", body);
+  if (r && !r.ok && r.message) toast(r.message);
+  if (r && r.hue) renderRooms(r.hue);
+}
+
+function buildRooms(rooms) {
+  $("hueRooms").innerHTML = rooms.map(function (r) {
+    const span = r.kelvin_range;
+    return '<div class="room" data-room="' + esc(r.id) + '">' +
+      '<div class="roomHead">' +
+        '<div class="roomName"><span class="bulb" data-is="dot"></span><b>' + esc(r.name) + "</b>" +
+          (r.kind === "zone" ? '<span class="etch">구역</span>' : "") + "</div>" +
+        '<button data-act="power" aria-pressed="false">꺼짐</button>' +
+        (r.can_color ? '<label class="sw"><input type="checkbox" data-act="follow"> PC 색 따라가기</label>' : "") +
+      "</div>" +
+      '<div class="roomBody"><div class="knobs">' +
+        '<span class="k etch">밝기</span>' +
+        '<input type="range" data-act="brightness" min="1" max="100" step="1" aria-label="' + esc(r.name) + ' 밝기">' +
+        '<span class="v num" data-is="brightness">-</span>' +
+        (r.can_color ? '<span class="k etch">색</span>' +
+          '<input type="color" data-act="color" aria-label="' + esc(r.name) + ' 색"><span></span>' : "") +
+        (span ? '<span class="k etch">색 온도</span>' +
+          '<input type="range" data-act="kelvin" min="' + span[0] + '" max="' + span[1] +
+            '" step="1" aria-label="' + esc(r.name) + ' 색 온도">' +
+          '<span class="v num" data-is="kelvin">-</span>' : "") +
+      "</div>" +
+      (r.scenes.length ? '<div class="btns">' + r.scenes.map(function (sc) {
+        return '<button data-scene="' + esc(sc.id) + '">' + esc(sc.name) + "</button>";
+      }).join("") + "</div>" : "") +
+      '<div class="bulbs">' + r.lights.map(function (l) {
+        return '<span><span class="bulb" data-light="' + esc(l.id) + '"></span>' + esc(l.name) + "</span>";
+      }).join("") + "</div></div></div>";
+  }).join("");
+}
+
+function lightBulb(el, on, hex) {
+  const col = on ? "#" + (hex || "ffe7c4") : "";
+  el.style.background = col;
+  el.style.boxShadow = col ? "0 0 8px 1px " + col : "";
+}
+
+function renderRooms(h) {
+  const rooms = (h && h.rooms) || [];
+  $("hueNote").textContent = !h ? "대시보드를 새 코드로 다시 켠 뒤에 보입니다"
+    : h.error ? h.error
+    : h.ok ? "브리지 연결됨 · 방 " + rooms.length + "개" : "브리지에 붙는 중";
+  // 방·장면·조명 구성이 바뀔 때만 다시 짓는다. 0.5초마다 지으면 열어 둔 색 고르기가 닫힌다.
+  const shape = JSON.stringify(rooms.map((r) => [r.id, r.name, r.kind, r.can_color, r.kelvin_range,
+    r.scenes.map((sc) => [sc.id, sc.name]), r.lights.map((l) => [l.id, l.name])]));
+  if (shape !== hueBuilt) { hueBuilt = shape; buildRooms(rooms); }
+  rooms.forEach(function (r) {
+    const row = document.querySelector('#hueRooms [data-room="' + r.id + '"]');
+    if (!row) return;
+    const q = (sel) => row.querySelector(sel);
+    lightBulb(q('[data-is="dot"]'), r.on, r.color);
+    const power = q('[data-act="power"]');
+    power.textContent = r.on ? "켜짐" : "꺼짐";
+    power.classList.toggle("on", r.on);
+    power.setAttribute("aria-pressed", r.on);
+    row.querySelectorAll("button, input").forEach(function (c) { c.disabled = !h.ok; });
+    if (r.brightness != null) {
+      if (!dragging) q('[data-act="brightness"]').value = r.brightness;
+      q('[data-is="brightness"]').textContent = r.on ? r.brightness + "%" : "-";
+    }
+    const follow = q('[data-act="follow"]');
+    if (follow) follow.checked = r.follow;
+    const color = q('[data-act="color"]');
+    if (color && r.color && document.activeElement !== color) color.value = "#" + r.color;
+    if (q('[data-act="kelvin"]')) {
+      if (!dragging && r.kelvin) q('[data-act="kelvin"]').value = r.kelvin;
+      q('[data-is="kelvin"]').textContent = r.kelvin ? r.kelvin + "K" : "-";
+    }
+    row.querySelectorAll("[data-scene]").forEach(function (b) {
+      const sc = r.scenes.filter((x) => x.id === b.dataset.scene)[0];
+      b.classList.toggle("on", !!(sc && sc.active));
+    });
+    r.lights.forEach(function (l) {
+      const b = row.querySelector('[data-light="' + l.id + '"]');
+      if (b) lightBulb(b, l.on, l.color);
+    });
+  });
+}
+
+(function wireRooms() {
+  const box = $("hueRooms");
+  const roomOf = (e) => (e.target.closest("[data-room]") || {dataset: {}}).dataset.room;
+  box.addEventListener("click", function (e) {
+    const room = roomOf(e), b = e.target.closest("button");
+    if (!room || !b) return;
+    if (b.dataset.scene) sendHue({room: room, scene: b.dataset.scene});
+    else if (b.dataset.act === "power") sendHue({room: room, on: !b.classList.contains("on")});
+  });
+  box.addEventListener("input", function (e) {
+    const room = roomOf(e), act = e.target.dataset.act;
+    if (!room || !act || act === "follow") return;
+    const body = {room: room};
+    body[act] = act === "color" ? e.target.value : +e.target.value;
+    sendHue(body);
+  });
+  box.addEventListener("change", function (e) {
+    if (e.target.dataset.act === "follow") sendHue({room: roomOf(e), follow: e.target.checked});
+  });
+  box.addEventListener("pointerdown", function (e) { if (e.target.type === "range") dragging = true; });
+  ["pointerup", "pointercancel"].forEach(function (name) {
+    box.addEventListener(name, function () { dragging = false; });
+  });
+})();
+
 function render(s) {
   lastState = s;
   const k = s.kraken || {};
@@ -1682,6 +1831,7 @@ function render(s) {
   $("loginNote").textContent = "로그인: " + ((k.login || {}).how || "-");
 
   renderPlaylists(s.playlists, k);
+  renderRooms(s.hue);
 }
 
 async function tick() {

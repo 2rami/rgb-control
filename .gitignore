@@ -14,6 +14,9 @@ settings.json
 settings.json.tmp
 # 내가 만든 재생목록. 영상 주소가 들어 있다
 playlists.json
+# Hue 브리지 주소와 키. 키가 올라가면 같은 공유기 안에서 누구나 방 불을 다룬다
+hue.json
+hue.json.tmp
 # 내 컴퓨터의 프로그램 경로
 vendor_autostart_backup.json
 # 작업 기록. 개인 경로와 시스템 정보가 가득하다

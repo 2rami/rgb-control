@@ -23,6 +23,7 @@ import effects
 import fan
 import kraken as kr
 import keychron
+import hue as hue_mod
 import radfan
 import sensors
 import log as log_mod
@@ -182,6 +183,10 @@ monitor = None
 
 # 키크론 키보드. OpenRGB 밖이라 따로 붙는다. 다른 장치와 같은 평균색을 받는다.
 keyboard = keychron.Follower()
+
+# 방 조명(Philips Hue). 브리지와는 이 객체의 스레드 하나만 말하고, 라우트도 hue.py 가 들고 온다.
+rooms = hue_mod.Rooms()
+app.register_blueprint(hue_mod.routes(rooms))
 
 
 BLACK = RGBColor(0, 0, 0)
@@ -457,6 +462,12 @@ def run_effect(hub, safe, ram):
                           prepared, failed, solid)
             one = average(live_colors(colors))
             keyboard.show((one.red, one.green, one.blue))
+
+        # 방 조명은 위의 "함께 물들이기"와 상관없이 방마다 따로 켠다. 모니터가 꺼져
+        # 검게 덮인 색은 주지 않는다 - 그때 방 불까지 끌지는 아직 정하지 않았다.
+        if not dark and tick % SYNC_EVERY == 0:
+            one = average(live_colors(colors))
+            rooms.show((one.red, one.green, one.blue))
 
         with lock:
             snapshot["zones"] = zone_swatches(colors, zones)
@@ -1025,6 +1036,7 @@ def api_state():
         "audio": effects.audio_status(),
         "monitor": monitor.snapshot() if monitor else {"ok": False, "on": True},
         "keyboard": keyboard.snapshot(),
+        "hue": rooms.snapshot(),
         "parts": parts.snapshot(),
         "playlists": playlists.snapshot(),
         "kraken": {
@@ -1355,6 +1367,7 @@ def main():
     threading.Thread(target=frame_producer, daemon=True).start()
     threading.Thread(target=fan_loop, daemon=True).start()
     threading.Thread(target=history_loop, daemon=True).start()
+    threading.Thread(target=rooms.run, args=(say,), daemon=True).start()
     try:
         app.run(host="127.0.0.1", port=5000, debug=False)
     except Exception as e:

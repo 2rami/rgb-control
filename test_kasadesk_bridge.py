@@ -39,6 +39,45 @@ class BridgeTests(unittest.TestCase):
         self.assertIsNone(data["liquid"])
         self.assertIsNone(data["lcd"])
 
+    def test_speaker_color_goes_through_part_route(self):
+        token = "b" * 43
+        with TemporaryDirectory() as tmp, patch.object(bridge, "ROOT", Path(tmp)), patch.object(bridge, "fetch") as fetch:
+            grants = Path(tmp) / "grants"
+            grants.mkdir()
+            (grants / hashlib.sha256(token.encode()).hexdigest()).touch()
+            request = {"v": 1, "token": token, "op": "color", "spot": "speaker"}
+            fetch.return_value = b'{"ok":true,"parts":{"colors":{"speaker":"00ff88"}}}'
+            self.assertEqual(bridge.dispatch(dict(request, color="00FF88")), {"applied": True})
+            fetch.assert_called_with("/api/part", {"part": "speaker", "color": "00ff88"})
+            with self.assertRaises(ValueError):
+                bridge.dispatch(dict(request, color=None))
+            fetch.return_value = b'{"ok":true,"parts":{"colors":{}}}'
+            self.assertEqual(bridge.dispatch(dict(request, color=None)), {"applied": True})
+            fetch.assert_called_with("/api/part", {"part": "speaker", "color": None})
+
+    def snapshot_of(self, raw):
+        with patch.object(bridge, "fetch", side_effect=[json.dumps(raw), b""]):
+            return bridge.snapshot()
+
+    def test_speaker_in_snapshot(self):
+        fixed = {"parts": {"colors": {"speaker": "FF8800"}}}
+        data = self.snapshot_of(dict(fixed, speaker={"present": True, "sent": "98BEDB", "rivals": 2, "error": ""}))
+        self.assertEqual(data["speaker"], {"present": True, "color": "98bedb", "fixed": "ff8800"})
+        data = self.snapshot_of(dict(fixed, speaker={"present": True, "sent": None}))
+        self.assertEqual(data["speaker"], {"present": True, "color": None, "fixed": "ff8800"})
+        data = self.snapshot_of({"speaker": {"present": False, "sent": "98bedb"}})
+        self.assertEqual(data["speaker"], {"present": False, "color": None, "fixed": None})
+
+    def test_speaker_on_dashboard_without_speaker_key(self):
+        listed = {"devices": [{"type": "DRAM"}, {"type": "SPEAKER"}], "parts": {"colors": {"speaker": "102030"}}}
+        self.assertEqual(self.snapshot_of(listed)["speaker"], {"present": True, "color": None, "fixed": "102030"})
+        self.assertEqual(self.snapshot_of({})["speaker"], {"present": False, "color": None, "fixed": None})
+
+    def test_keys_old_clients_read_stay(self):
+        data = self.snapshot_of({"speaker": {"present": True, "sent": "98bedb"}})
+        self.assertEqual(set(data) - {"speaker"}, {"connected", "fans", "lcd", "liquid", "pump", "gpu"})
+        self.assertEqual(set(data["fans"][0]), {"spot", "inner", "outer", "fixed", "rpm", "mapped"})
+
 
 if __name__ == "__main__":
     unittest.main()

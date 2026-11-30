@@ -15,6 +15,7 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 
 ROOT = Path.home() / ".kasadesk-rgb"
 SPOTS = ("top1", "top2", "top3", "left1", "right1", "right2")
+COLOR_PARTS = SPOTS + ("speaker",)
 COLOR = re.compile(r"[0-9a-fA-F]{6}")
 SLOT = re.compile(r"f([0-3])[0-2]")
 
@@ -50,6 +51,18 @@ def number(value):
     return None
 
 
+def speaker(raw, colors):
+    info = raw.get("speaker")
+    if isinstance(info, dict):
+        present = info.get("present") is True
+        sent = color(info.get("sent")) if present else None
+    else:
+        # 스피커 키가 없는 옛 대시보드. 장치 목록으로 있는지만 알고, 나가는 색은 모른다.
+        present = any(isinstance(d, dict) and d.get("type") == "SPEAKER" for d in raw.get("devices", []))
+        sent = None
+    return {"present": present, "color": sent, "fixed": color(colors.get("speaker"))}
+
+
 def snapshot():
     raw = json.loads(fetch("/api/state"))
     parts, kraken, fans = (raw.get(k, {}) for k in ("parts", "kraken", "fans"))
@@ -82,6 +95,7 @@ def snapshot():
     except (OSError, ValueError, HTTPError):
         pass
     return {"connected": bool(raw.get("connected")), "fans": status, "lcd": lcd,
+            "speaker": speaker(raw, colors),
             "liquid": number(kraken.get("liquid")) if fresh else None,
             "pump": number(kraken.get("pump_rpm")) if fresh else None,
             "gpu": number((raw.get("gpu") or {}).get("temp"))}
@@ -98,7 +112,7 @@ def dispatch(req):
         raise PermissionError
     if req.get("op") == "snapshot":
         return snapshot()
-    if req.get("op") != "color" or req.get("spot") not in SPOTS or "color" not in req:
+    if req.get("op") != "color" or req.get("spot") not in COLOR_PARTS or "color" not in req:
         raise ValueError("operation")
     value = req["color"]
     if value is not None and (not isinstance(value, str) or not COLOR.fullmatch(value)):

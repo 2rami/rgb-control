@@ -21,6 +21,7 @@ from openrgb.utils import RGBColor
 import curve
 import effects
 import fan
+import g560
 import kraken as kr
 import keychron
 import hue as hue_mod
@@ -53,7 +54,9 @@ SYNC_EVERY = 20
 #   쓰기는 성공으로 돌아오는데 카드는 Synapse 색 그대로다. 그것 때문에
 #   "글카는 Razer 와 무관하다"는 잘못된 결론까지 갔었다.
 #   start_all.ps1 이 시작할 때 RazerAppEngine 을 죽이는 이유가 이것이다.
-SAFE_TYPES = ("SPEAKER", "MOUSEMAT", "LEDSTRIP")
+# 스피커(SPEAKER)는 여기 없다. OpenRGB 가 쥔 통로는 스피커가 다시 붙으면 죽고,
+# 그 뒤로는 쓰기가 성공으로 돌아오는데 색이 안 닿는다. g560.py 가 직접 쓴다.
+SAFE_TYPES = ("MOUSEMAT", "LEDSTRIP")
 
 # 색을 쏘면 OpenRGB를 통째로 죽이는 장치. 하나씩 붙여가며 실측으로 확인했다.
 # (팬만=90초 생존, 팬+스피커=60초 생존, Candy 포함=10초 내 사망)
@@ -184,6 +187,9 @@ monitor = None
 # 키크론 키보드. OpenRGB 밖이라 따로 붙는다. 다른 장치와 같은 평균색을 받는다.
 keyboard = keychron.Follower()
 
+# G560 스피커. 이것도 OpenRGB 밖이다. 고정한 색이 있으면 그 색, 없으면 팬을 따라간다.
+speaker = g560.Follower()
+
 # 방 조명(Philips Hue). 브리지와는 이 객체의 스레드 하나만 말하고, 라우트도 hue.py 가 들고 온다.
 rooms = hue_mod.Rooms()
 app.register_blueprint(hue_mod.routes(rooms))
@@ -304,7 +310,7 @@ def average(src):
 
 
 def paint_targets(targets, colors, prepared, failed, solid=True):
-    """팬 색을 램·글카·스피커에 나눠준다.
+    """팬 색을 램·글카에 나눠준다. 스피커는 speaker_zones 가 따로 맡는다.
 
     solid=True  팬 전체의 평균색 하나로 통일한다. 팬과 "같은 색"으로 보인다.
     solid=False 채널마다 팬의 그라데이션을 한 번씩 편다.
@@ -321,7 +327,7 @@ def paint_targets(targets, colors, prepared, failed, solid=True):
     안 한다(run_effect 의 hub.set_colors 와 같은 까닭).
     """
     if dark_now():
-        # 화면이 꺼졌으면 램·글카·스피커도 같이 끈다.
+        # 화면이 꺼졌으면 램·글카도 같이 끈다.
         for d in targets:
             if prepare_device(d, prepared, failed):
                 try:
@@ -340,8 +346,7 @@ def paint_targets(targets, colors, prepared, failed, solid=True):
             continue
         # 그 장치만 따로 정한 색이 있으면 그걸 쓴다.
         name = ("ram" if d.type.name in RAM_TYPES
-                else "gpu" if d.type.name == "LEDSTRIP"
-                else "speaker" if d.type.name == "SPEAKER" else None)
+                else "gpu" if d.type.name == "LEDSTRIP" else None)
         picked = parts.device_color(name) if name else None
         try:
             if picked is not None:
@@ -360,6 +365,26 @@ def paint_targets(targets, colors, prepared, failed, solid=True):
                 d.set_colors(spread(src, len(d.leds)), fast=True)
         except Exception:
             failed.add(d.id)
+
+
+def speaker_zones(colors, follow, solid, dark):
+    """스피커 네 구역에 보낼 (r, g, b). 손을 뗄 때는 None.
+
+    고정한 색이 먼저다(끄기는 검정 고정). 그래서 「함께」를 꺼 둬도 고정한 색은
+    나간다. 고정한 색이 없으면 램·글카처럼 「함께」일 때만 팬을 따라간다.
+    """
+    picked = parts.device_color("speaker")
+    # 손을 뗀 스피커는 화면이 꺼져도 끄지 않는다. 껐다가는 되돌릴 색을 모른다.
+    if picked is None and not follow:
+        return None
+    if dark:
+        out = [BLACK] * g560.ZONES
+    elif picked is not None:
+        out = [picked] * g560.ZONES
+    else:
+        src = live_colors(colors)
+        out = [average(src)] * g560.ZONES if solid else spread(src, g560.ZONES)
+    return [(c.red, c.green, c.blue) for c in out]
 
 
 def zone_swatches(colors, zones):
@@ -462,6 +487,9 @@ def run_effect(hub, safe, ram):
                           prepared, failed, solid)
             one = average(live_colors(colors))
             keyboard.show((one.red, one.green, one.blue))
+        # 스피커는 「함께」가 꺼져 있어도 본다. 고정한 색과 끄기는 그것과 상관없이 나간다.
+        if flipped or tick % SYNC_EVERY == 0:
+            speaker.show(speaker_zones(colors, sync, solid, dark))
 
         # 방 조명은 위의 "함께 물들이기"와 상관없이 방마다 따로 켠다. 모니터가 꺼져
         # 검게 덮인 색은 주지 않는다 - 그때 방 불까지 끌지는 아직 정하지 않았다.
@@ -1036,6 +1064,7 @@ def api_state():
         "audio": effects.audio_status(),
         "monitor": monitor.snapshot() if monitor else {"ok": False, "on": True},
         "keyboard": keyboard.snapshot(),
+        "speaker": speaker.snapshot(),
         "hue": rooms.snapshot(),
         "parts": parts.snapshot(),
         "playlists": playlists.snapshot(),
@@ -1362,6 +1391,7 @@ def main():
     monitor = display_mod.Monitor(
         on_change=lambda on: say("모니터 " + ("켜짐" if on else "꺼짐 - 조명 끔"))).start()
 
+    speaker.start(log=say)
     threading.Thread(target=effect_loop, daemon=True).start()
     threading.Thread(target=kraken_loop, daemon=True).start()
     threading.Thread(target=frame_producer, daemon=True).start()

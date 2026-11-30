@@ -222,9 +222,11 @@ label.sw input { accent-color: var(--lamp-on); width: 14px; height: 14px; }
 #caseView .part > image { fill: none; stroke: none; pointer-events: none; }
 #caseView .gpuwave { fill: none; stroke-width: 5; stroke-linecap: round;
                      pointer-events: none; }
+/* 글자는 누르는 것이 아니다. 스피커 글자는 스피커 도형 한가운데에 얹혀 있어서,
+   이게 없으면 「스피커」를 눌러도 글자가 받아 아무 일도 안 일어난다. */
 #caseView .lbl, #caseView .tag {
   fill: #4e5763; font-size: 11px; text-anchor: middle;
-  font-family: Bahnschrift, sans-serif;
+  font-family: Bahnschrift, sans-serif; pointer-events: none;
 }
 #caseView .lbl2 { fill: #6d7783; font-size: 13px; text-anchor: middle;
                   pointer-events: none; }
@@ -521,6 +523,12 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
               <p class="hint" style="margin:6px 0 0">
                 ▸ 를 누르면 다음 채널이 하얗게 켜집니다. 고른 자리가 실제로
                 켜질 때까지 누르면 됩니다.</p>
+            </div>
+            <div id="speakerRow" hidden>
+              <div class="btns" style="margin-bottom:8px">
+                <button id="speakerOff">끄기</button>
+              </div>
+              <p class="hint" id="speakerNote" style="margin:0">-</p>
             </div>
           </div>
 
@@ -882,6 +890,8 @@ $("partFind").onclick  = function () {
 };
 $("slotPrev").onclick = () => selPart && sendPart({spot: selPart, next: -1});
 $("slotNext").onclick = () => selPart && sendPart({spot: selPart, next: 1});
+// 끄기는 검정으로 고정하는 것이다. 「효과 따라가기」를 누르면 풀린다.
+$("speakerOff").onclick = () => sendPart({part: "speaker", color: "000000"});
 
 document.querySelectorAll("#modes button, #soundModes button").forEach(function (b) {
   b.onclick = () => sendEffect({mode: b.dataset.mode});
@@ -1076,6 +1086,32 @@ function renderCase(p, zones) {
     const base = selPart.split("#")[0];
     if (p.map[base]) $("slotName").textContent = p.map[base];
   }
+}
+
+function renderSpeaker(s) {
+  const sp = s.speaker;
+  if (!sp) return;
+  // 그림은 고른 색이 아니라 스피커가 받았다고 대답한 색으로 칠한다. 다른 프로그램이
+  // 덮거나 스피커가 안 붙어 있으면 고른 색과 실제가 다르다.
+  const g = document.querySelector('#caseView [data-part="speaker"]');
+  const col = sp.sent ? "#" + sp.sent : "#141920";
+  g.querySelectorAll("rect").forEach(function (el) { el.style.fill = col; });
+  glow(g, col, 5);
+
+  const mine = (selPart === "speaker");
+  const fixed = s.parts.colors.speaker;
+  $("speakerRow").hidden = !mine;
+  $("partClear").classList.toggle("on", mine && !fixed);
+  $("speakerOff").classList.toggle("on", mine && fixed === "000000");
+  if (!mine) return;
+  $("speakerNote").textContent = !sp.present
+    ? "스피커 안 붙음 — " + (sp.error || "찾는 중")
+    : sp.rivals
+      ? "다른 프로그램이 최근 10초에 스피커 조명을 " + sp.rivals + "번 썼습니다. 계속되면 " +
+        "G HUB 의 G560 LIGHTSYNC 를 「고정」으로 바꾸세요 (화면 샘플러·오디오 비주얼라이저가 덮습니다)"
+      : sp.sent ? "스피커가 받은 색 #" + sp.sent
+      : (fixed || s.state.sync_all) ? "보내는 중"
+      : "「램 · 그래픽카드 · 스피커도 함께」가 꺼져 있어 손대지 않는 중";
 }
 
 let audioTimer = null;
@@ -1770,7 +1806,8 @@ function render(s) {
   document.querySelectorAll("#modes button, #soundModes button").forEach(function (b) {
     b.classList.toggle("on", b.dataset.mode === s.state.mode);
   });
-  const extra = (s.synced || []).length + (s.ram || []).length;
+  const extra = (s.synced || []).length + (s.ram || []).length +
+    (s.speaker && s.speaker.present ? 1 : 0);
   $("syncLine").textContent = extra ? "함께 물드는 것 " + extra + "개" : "동기화 대상 없음";
 
   if (!dragging) {
@@ -1813,6 +1850,7 @@ function render(s) {
   $("devCount").textContent = (s.devices || []).length || "";
 
   renderCase(s.parts, s.zones);
+  renderSpeaker(s);
   renderLcdShot(k);
   document.querySelectorAll("#lcdBody [data-lcd]").forEach(function (b) {
     b.classList.toggle("on", b.dataset.lcd === ks.lcd_mode);

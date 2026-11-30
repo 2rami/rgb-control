@@ -8,7 +8,9 @@ Get-Service | Where-Object { $_.Name -match 'Razer' -and $_.Status -eq 'Running'
 
 Write-Output ""
 Write-Output "=== 2. RGB 프로그램 종료 ==="
-$targets = @('NZXT CAM','cam_helper','lghub','lghub_agent','lghub_system_tray','lghub_updater',
+# G HUB(lghub)는 죽이지 않는다. 마이크 보정·스피커 서라운드·마우스 설정이 거기 있고,
+# 스피커 조명은 g560.py 가 G HUB 와 같이 떠 있는 채로 쓴다.
+$targets = @('NZXT CAM','cam_helper',
              'RazerAppEngine','RazerExperienceService','razer_elevation_service','RazerCentralService')
 foreach ($t in $targets) {
     Get-Process -Name $t -ErrorAction SilentlyContinue | ForEach-Object {
@@ -21,7 +23,7 @@ Start-Sleep -Seconds 3
 
 Write-Output ""
 Write-Output "=== 3. 남은 RGB 프로그램 확인 ==="
-$left = Get-Process | Where-Object { $_.ProcessName -match 'Razer|NZXT|cam_helper|lghub' }
+$left = Get-Process | Where-Object { $_.ProcessName -match 'Razer|NZXT|cam_helper' }
 if ($left) { $left | Select-Object Id, ProcessName | Format-Table -AutoSize | Out-String | Write-Output }
 else { Write-Output "  없음 - 깨끗함" }
 
